@@ -5,7 +5,7 @@
  * Runs as PID 1 (/init) in Android boot ramdisk.
  *
  * Features:
- * 1. Hardware Volume-Down Fail-Safe (KEY_VOLUMEDOWN = 114) for emergency safe mode.
+ * 1. Multi-Button Emergency Fail-Safe (KEY_VOLUMEDOWN=114, KEY_VOLUMEUP=115, KEY_POWER=116) for hardware safe mode.
  * 2. Dynamic, configuration-driven module loading from modules.load (zero hardcoded names).
  * 3. Kernel cmdline integration for module parameters (<mod>.<param>=<val>) and safe mode switches.
  * 4. Dual-syscall execution: sys_finit_module() (273) with fallback to sys_init_module() (105).
@@ -39,9 +39,23 @@
 //kbuild:lib-$(CONFIG_INIT_WRAPPER) += init_wrapper.o
 
 //usage:#define init_wrapper_trivial_usage
-//usage:       "[ARGS]..."
+//usage:       "[ACTION] [ARGS...]"
 //usage:#define init_wrapper_full_usage "\n\n"
 //usage:       "Universal Android first-stage PID 1 init wrapper and early kernel module loader\n"
+//usage:     "\nModes & Actions:"
+//usage:     "\n	(no args)                     First-stage PID 1 (/init) in boot ramdisk"
+//usage:     "\n	--stage, -s [apk] [busybox]   Stage manager APK and BusyBox to /data/system/kroot"
+//usage:     "\n	selinux_setup [ARGS...]       Second-stage interceptor prior to SELinux compile"
+//usage:     "\n	second_stage [ARGS...]        Alias for second-stage interceptor"
+//usage:     "\n"
+//usage:     "\nKernel Cmdline Parameters (/proc/cmdline):"
+//usage:     "\n	early_init.modules=<m1,m2...> Comma-separated list of kernel modules to load"
+//usage:     "\n	<module>.<param>=<val>        Module parameters passed to finit_module"
+//usage:     "\n	early_init.target=<path>      Chainload target binary (default: /init.real)"
+//usage:     "\n	init_wrapper.key=<key>        Hardware key filter (any, voldown, volup, power)"
+//usage:     "\n	init_wrapper.ignore_keys=1    Disable emergency safe mode hardware key polling"
+//usage:     "\n	init_wrapper.disable=1        Bypass all module loading and second-stage hijack"
+//usage:     "\n	safe_mode=1                   Software emergency safe mode trigger\n"
 
 #ifdef BB_VER
 #include "libbb.h"
@@ -98,6 +112,14 @@ static inline ssize_t full_write(int fd, const void *buf, size_t len)
 
 #ifndef KEY_VOLUMEDOWN
 #define KEY_VOLUMEDOWN 114
+#endif
+
+#ifndef KEY_VOLUMEUP
+#define KEY_VOLUMEUP   115
+#endif
+
+#ifndef KEY_POWER
+#define KEY_POWER      116
 #endif
 
 #ifndef KEY_MAX
@@ -241,54 +263,6 @@ static void populate_input_nodes(void)
 	closedir(dir);
 }
 
-static bool is_volume_down_held(void)
-{
-	DIR *dir;
-	struct dirent *de;
-	bool held = false;
-
-	populate_input_nodes();
-	dir = opendir("/dev/input");
-	if (!dir)
-		return false;
-
-	while ((de = readdir(dir)) != NULL) {
-		char node_path[512];
-		int fd;
-		uint8_t key_bits[(KEY_MAX + 7) / 8];
-		uint8_t key_state[(KEY_MAX + 7) / 8];
-		int byte_idx;
-		int bit_idx;
-
-		if (strncmp(de->d_name, "event", 5) != 0)
-			continue;
-
-		snprintf(node_path, sizeof(node_path), "/dev/input/%s", de->d_name);
-		fd = open(node_path, O_RDONLY | O_NONBLOCK);
-		if (fd < 0)
-			continue;
-
-		memset(key_bits, 0, sizeof(key_bits));
-		if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(key_bits)), key_bits) >= 0) {
-			byte_idx = KEY_VOLUMEDOWN / 8;
-			bit_idx = KEY_VOLUMEDOWN % 8;
-			if (byte_idx < (int)sizeof(key_bits) && (key_bits[byte_idx] & (1 << bit_idx))) {
-				memset(key_state, 0, sizeof(key_state));
-				if (ioctl(fd, EVIOCGKEY(sizeof(key_state)), key_state) >= 0) {
-					if (key_state[byte_idx] & (1 << bit_idx)) {
-						held = true;
-						close(fd);
-						break;
-					}
-				}
-			}
-		}
-		close(fd);
-	}
-	closedir(dir);
-	return held;
-}
-
 static void read_proc_cmdline(char *buf, size_t max_len)
 {
 	int fd;
@@ -353,6 +327,99 @@ static bool cmdline_get_val(const char *cmdline, const char *key, char *out, siz
 		p += plen;
 	}
 	return false;
+}
+
+struct emergency_key_desc {
+	int code;
+	const char *name;
+	const char *token;
+};
+
+static const struct emergency_key_desc emergency_keys[] = {
+	{ KEY_VOLUMEDOWN, "Volume-Down", "voldown" },
+	{ KEY_VOLUMEUP,   "Volume-Up",   "volup"   },
+	{ KEY_POWER,      "Power",       "power"   },
+};
+
+static bool is_emergency_key_held(const char *cmdline, const char **out_key_name)
+{
+	DIR *dir;
+	struct dirent *de;
+	bool held = false;
+	const char *key_filter = NULL;
+	char key_filter_buf[32];
+	size_t i;
+
+	if (out_key_name)
+		*out_key_name = NULL;
+
+	/* 1. Check if hardware keys are ignored via command-line (essential for stuck buttons) */
+	if (cmdline_has_flag(cmdline, "init_wrapper.ignore_keys=1") ||
+	    cmdline_has_flag(cmdline, "safe_mode.ignore_keys=1") ||
+	    cmdline_has_flag(cmdline, "early_init.ignore_keys=1")) {
+		kmsg_puts(TAG_WARN, "Emergency safe mode hardware key polling disabled via cmdline switch");
+		return false;
+	}
+
+	/* 2. Check if a specific key filter was requested: init_wrapper.key=<token> or safe_mode.key=<token> */
+	memset(key_filter_buf, 0, sizeof(key_filter_buf));
+	if (cmdline_get_val(cmdline, "init_wrapper.key", key_filter_buf, sizeof(key_filter_buf)) ||
+	    cmdline_get_val(cmdline, "safe_mode.key", key_filter_buf, sizeof(key_filter_buf))) {
+		if (strcmp(key_filter_buf, "any") != 0 && strcmp(key_filter_buf, "all") != 0) {
+			key_filter = key_filter_buf;
+		}
+	}
+
+	populate_input_nodes();
+	dir = opendir("/dev/input");
+	if (!dir)
+		return false;
+
+	while ((de = readdir(dir)) != NULL) {
+		char node_path[512];
+		int fd;
+		uint8_t key_bits[(KEY_MAX + 7) / 8];
+		uint8_t key_state[(KEY_MAX + 7) / 8];
+
+		if (strncmp(de->d_name, "event", 5) != 0)
+			continue;
+
+		snprintf(node_path, sizeof(node_path), "/dev/input/%s", de->d_name);
+		fd = open(node_path, O_RDONLY | O_NONBLOCK);
+		if (fd < 0)
+			continue;
+
+		memset(key_bits, 0, sizeof(key_bits));
+		if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(key_bits)), key_bits) >= 0) {
+			memset(key_state, 0, sizeof(key_state));
+			if (ioctl(fd, EVIOCGKEY(sizeof(key_state)), key_state) >= 0) {
+				for (i = 0; i < sizeof(emergency_keys) / sizeof(emergency_keys[0]); i++) {
+					int code = emergency_keys[i].code;
+					int byte_idx = code / 8;
+					int bit_idx = code % 8;
+
+					/* If a filter was requested, only evaluate that key */
+					if (key_filter && strcmp(key_filter, emergency_keys[i].token) != 0)
+						continue;
+
+					if (byte_idx < (int)sizeof(key_bits) && (key_bits[byte_idx] & (1 << bit_idx))) {
+						if (key_state[byte_idx] & (1 << bit_idx)) {
+							held = true;
+							if (out_key_name)
+								*out_key_name = emergency_keys[i].name;
+							close(fd);
+							goto out;
+						}
+					}
+				}
+			}
+		}
+		close(fd);
+	}
+
+out:
+	closedir(dir);
+	return held;
 }
 
 static void extract_module_params(const char *cmdline, const char *mod_stem, char *out, size_t out_sz)
@@ -1071,6 +1138,7 @@ int init_wrapper_main(int argc, char **argv) MAIN_EXTERNALLY_VISIBLE;
 int init_wrapper_main(int argc UNUSED_PARAM, char **argv)
 {
 	char cmdline[2048];
+	const char *emergency_key_name = NULL;
 	bool safe_mode_key;
 	bool bypass_cmdline;
 	const char *target_init;
@@ -1096,14 +1164,18 @@ int init_wrapper_main(int argc UNUSED_PARAM, char **argv)
 	memset(cmdline, 0, sizeof(cmdline));
 	read_proc_cmdline(cmdline, sizeof(cmdline));
 
-	safe_mode_key = is_volume_down_held();
+	safe_mode_key = is_emergency_key_held(cmdline, &emergency_key_name);
 	bypass_cmdline = cmdline_has_flag(cmdline, "early_init.disable=1") ||
 	                 cmdline_has_flag(cmdline, "init_wrapper.disable=1") ||
 	                 cmdline_has_flag(cmdline, "kcompat.disable=1") ||
 	                 cmdline_has_flag(cmdline, "safe_mode=1");
 
 	if (safe_mode_key) {
-		kmsg_puts("<2>", "early-init: [EMERGENCY SAFE MODE] Hardware Volume-Down held! Bypassing all custom modules.");
+		char msg[256];
+		snprintf(msg, sizeof(msg),
+			"early-init: [EMERGENCY SAFE MODE] Hardware %s held! Bypassing all custom modules.",
+			emergency_key_name ? emergency_key_name : "Key");
+		kmsg_puts("<2>", msg);
 	} else if (bypass_cmdline) {
 		kmsg_puts(TAG_WARN, "[SAFE MODE] Command-line bypass switch active. Bypassing all custom modules.");
 	} else {

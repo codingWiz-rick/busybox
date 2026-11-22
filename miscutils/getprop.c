@@ -23,7 +23,10 @@
 //usage:       "[-Z] [NAME [DEFAULT]]"
 //usage:#define getprop_full_usage "\n\n"
 //usage:       "Get an Android system property, or list all properties.\n"
-//usage:     "\n	-Z	Show property SELinux security contexts instead of values"
+//usage:     "\n	(no args)	List all properties sorted as [NAME]: [VALUE]"
+//usage:     "\n	NAME		Property name to query"
+//usage:     "\n	DEFAULT		Fallback value to return if NAME is not set"
+//usage:     "\n	-Z		Show property SELinux security contexts instead of values"
 
 #include "libbb.h"
 #include "bb_android.h"

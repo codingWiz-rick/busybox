@@ -30,6 +30,7 @@
 //usage:       "[-v] [-p] [-d NAME] [--adbd-root] [NAME [VALUE]]"
 //usage:#define resetprop_full_usage "\n\n"
 //usage:       "Manipulate Android system properties in memory without init restrictions.\n"
+//usage:     "\n	(no args)	List all properties sorted as [NAME]: [VALUE]"
 //usage:     "\n	NAME VALUE	Set property NAME to VALUE (overwrites read-only ro.*)"
 //usage:     "\n	NAME		Get value of property NAME"
 //usage:     "\n	-d, --delete NAME Delete / clear property NAME"

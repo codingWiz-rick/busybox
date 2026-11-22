@@ -19,7 +19,10 @@
 
 //usage:#define setenforce_trivial_usage
 //usage:       "[Enforcing | Permissive | 1 | 0]"
-//usage:#define setenforce_full_usage ""
+//usage:#define setenforce_full_usage "\n\n"
+//usage:       "Modify SELinux operating mode\n"
+//usage:     "\n	Enforcing or 1	Enable enforcing mode"
+//usage:     "\n	Permissive or 0	Enable permissive mode"
 
 #include "libbb.h"
 

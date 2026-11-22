@@ -18,8 +18,9 @@
 
 //kbuild:lib-$(CONFIG_SELINUXENABLED) += selinuxenabled.o
 
-//usage:#define selinuxenabled_trivial_usage NOUSAGE_STR
-//usage:#define selinuxenabled_full_usage ""
+//usage:#define selinuxenabled_trivial_usage ""
+//usage:#define selinuxenabled_full_usage "\n\n"
+//usage:       "Check if SELinux is enabled (exit code 0 if enabled, 1 if disabled)"
 
 #include "libbb.h"
 

@@ -17,8 +17,9 @@
 
 //kbuild:lib-$(CONFIG_GETENFORCE) += getenforce.o
 
-//usage:#define getenforce_trivial_usage NOUSAGE_STR
-//usage:#define getenforce_full_usage ""
+//usage:#define getenforce_trivial_usage ""
+//usage:#define getenforce_full_usage "\n\n"
+//usage:       "Display current SELinux operating mode (Enforcing, Permissive, or Disabled)"
 
 #include "libbb.h"
 

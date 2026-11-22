@@ -24,7 +24,14 @@
 //usage:#define setprop_trivial_usage
 //usage:       "NAME VALUE"
 //usage:#define setprop_full_usage "\n\n"
-//usage:       "Set an Android system property.\n"
+//usage:       "Set an Android system property via init property_service socket\n"
+//usage:     "\n	NAME	Property name (cannot contain '..')"
+//usage:     "\n	VALUE	Property value to set"
+//usage:     "\n"
+//usage:     "\nDispatches PROP_MSG_SETPROP2/SETPROP packet to /dev/socket/property_service."
+//usage:     "\nTriggers on-property actions in init .rc scripts and enforces SELinux."
+//usage:     "\nNote: Read-only properties (ro.*) cannot be changed via setprop."
+//usage:     "\nTo modify or delete ro.* properties in memory, use 'resetprop'."
 
 #include "libbb.h"
 #include "bb_android.h"

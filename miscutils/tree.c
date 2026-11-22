@@ -14,8 +14,11 @@
 
 //kbuild:lib-$(CONFIG_TREE) += tree.o
 
-//usage:#define tree_trivial_usage NOUSAGE_STR
-//usage:#define tree_full_usage ""
+//usage:#define tree_trivial_usage
+//usage:       "[DIR]..."
+//usage:#define tree_full_usage "\n\n"
+//usage:       "List files and directories in a tree structure\n"
+//usage:     "\n	DIR	Directory to list (default: current directory)"
 
 #include "libbb.h"
 #include "common_bufsiz.h"

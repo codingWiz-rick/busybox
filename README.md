@@ -28,7 +28,7 @@ Dual-stage Android init wrapper executing as PID 1 (`/init`) in Android ramdisks
 
 * **First-Stage PID 1 (`/init`)**:
   * Creates `/dev` and mounts early pseudo-filesystems (`/proc`, `/sys`).
-  * **Emergency Safe Mode**: Probes `/dev/input/event*` for `KEY_VOLUMEDOWN` (114). If held, aborts custom module loading to prevent bootloops.
+  * **Emergency Safe Mode**: Probes `/dev/input/event*` for hardware emergency keys (`KEY_VOLUMEDOWN` 114, `KEY_VOLUMEUP` 115, or `KEY_POWER` 116). If any key is held during early boot, custom module loading is aborted to prevent bootloops. Hardware key polling can be filtered via cmdline (`init_wrapper.key=volup|voldown|power|any`) or bypassed (`init_wrapper.ignore_keys=1`) for devices with mechanically defective/stuck buttons.
   * **In-Memory Module Loader**: Discovers modules listed in `modules.load` or the rootfs. Decompresses raw `.ko` and compressed `.ko.gz` / `.ko.xz` archives into anonymous memory and loads them via `sys_finit_module` (or `sys_init_module`) entirely in RAM without temporary files.
   * **Second-Stage Interception**: In-memory string redirection on the renamed ramdisk init binary (`/init.real`, created during ramdisk repack) to redirect second-stage execution to the wrapper handoff path.
   * **Clean Handoff**: Detaches early mounts via `umount2(..., MNT_DETACH)` and chainloads `/init.real`.
