@@ -12,7 +12,7 @@ All applets compile into a standalone static musl binary for AArch64 target devi
 | :--- | :--- | :--- |
 | **1. Boot & Ramdisk** | `init_wrapper`, `aimg`, `simg2img`, `img2simg` | PID 1 init wrapper, boot image patcher, and sparse conversion suite |
 | **2. ELF & Binary Tooling** | `fexec`, `readelf`, `patchelf`, `ksyms`, `nm`, `objdump`, `strip`, `file` | In-memory binary execution, ELF dynamic patching, and symbol analysis |
-| **3. Platform & SELinux** | `resetprop`, `getprop`, `setprop`, `sepolicy`, `getenforce`, `setenforce`, `selinuxenabled`, `sendevent`, `log`, `klog` | Shared-memory property engine, SELinux injector, input injection, and kernel ring buffer monitor |
+| **3. Platform & SELinux** | `resetprop`, `getprop`, `setprop`, `run-as`, `sepolicy`, `getenforce`, `setenforce`, `selinuxenabled`, `sendevent`, `log`, `klog` | Shared-memory property engine, app UID switching, SELinux injector, input injection, and kernel ring buffer monitor |
 | **4. Android Binder IPC** | `servicelist`, `binder_ping`, `binder_dump`, `binder_call` | Pure C `/dev/binder` service discovery, latency benchmarking, and typed RPC transactions |
 | **5. Networking & Debugging** | `adb` | Standalone Android Debug Bridge client with wireless debugging discovery |
 | **6. Hardware Bus & GPIO** | `i2c-tools` (`i2cdetect`, `i2cdump`, `i2cget`, `i2cset`, `i2ctransfer`), `gpio-tools` (`gpiodetect`, `gpioinfo`, `gpioget`, `gpioset`, `gpiomon`) | Linux I2C bus tools and character device GPIO controller suite |
@@ -28,19 +28,20 @@ Dual-stage Android init wrapper executing as PID 1 (`/init`) in Android ramdisks
 
 * **First-Stage PID 1 (`/init`)**:
   * Creates `/dev` and mounts early pseudo-filesystems (`/proc`, `/sys`).
-  * **Emergency Safe Mode**: Probes `/dev/input/event*` for hardware emergency keys (`KEY_VOLUMEDOWN` 114, `KEY_VOLUMEUP` 115, or `KEY_POWER` 116). If any key is held during early boot, custom module loading is aborted to prevent bootloops. Hardware key polling can be filtered via cmdline (`init_wrapper.key=volup|voldown|power|any`) or bypassed (`init_wrapper.ignore_keys=1`) for devices with mechanically defective/stuck buttons.
+  * **Emergency Safe Mode**: Probes `/dev/input/event*` for hardware emergency keys (`KEY_VOLUMEDOWN` 114, `KEY_VOLUMEUP` 115, or `KEY_POWER` 116). If any key is held during early boot, custom module loading is aborted to prevent bootloops. Hardware key polling can be filtered via cmdline (`init_wrapper.key=volup|voldown|power|any`) or bypassed (`init_wrapper.ignore_keys=1`) for devices with stuck buttons.
+  * **Additional Cmdline Overrides (`/proc/cmdline`)**: `early_init.modules=<m1,m2...>` (extra module list), `<module>.<param>=<val>` (passed to `finit_module`), `early_init.target=<path>` (override `/init.real` chainload target), and software bypass switches (`init_wrapper.disable=1`, `early_init.disable=1`, `kcompat.disable=1`, `safe_mode=1`).
   * **In-Memory Module Loader**: Discovers modules listed in `modules.load` or the rootfs. Decompresses raw `.ko` and compressed `.ko.gz` / `.ko.xz` archives into anonymous memory and loads them via `sys_finit_module` (or `sys_init_module`) entirely in RAM without temporary files.
-  * **Second-Stage Interception**: In-memory string redirection on the renamed ramdisk init binary (`/init.real`, created during ramdisk repack) to redirect second-stage execution to the wrapper handoff path.
-  * **Clean Handoff**: Detaches early mounts via `umount2(..., MNT_DETACH)` and chainloads `/init.real`.
+  * **Second-Stage Interception**: Mounts temporary `tmpfs` on `/data`, copies BusyBox to `/data/init_wrap`, remounts rootfs read-write (`MS_REMOUNT`), and patches NUL-terminated `"/system/bin/init"` strings inside `/init.real` to `"/data/init_wrap"` prior to chainloading.
+  * **Init Handoff**: Detaches early mounts via `umount2(..., MNT_DETACH)` and chainloads `/init.real`.
 
-* **Second-Stage Interception (`selinux_setup`)**:
+* **Second-Stage Interception (`selinux_setup` / `second_stage`)**:
   * Executes before Android init compiles and enforces SELinux policy.
-  * **System Payload Staging**: Stages manager payloads (`kroot.apk` as `0644 system:system u:object_r:apk_data_file:s0` and `busybox` as `0755 root:root u:object_r:system_file:s0`) into `/data/system/kroot/` before userland handoff.
-  * **PMS Cache Purge**: Clears `/data/system/package_cache/*` and conflicting external userland installs/dalvik caches to ensure clean PackageManagerService indexing.
-  * **In-Kernel VFS Redirection**: Replaces `/sbin` and `/system/xbin` tmpfs overlay mounts with in-kernel transparent VFS remap rules registered to `/proc/kroot/vfs_remap` at AArch64 EL1 (provided by the sovereign `kcompat`/`kroot` kernel module).
+  * **System Payload Staging**: Locates `kroot.apk` (scanning `/kroot.apk`, `/app/kroot.apk`, `/system/kroot.apk`, `/data/kroot.apk`, `/tmp/kroot.apk`, `/sdcard/kroot.apk`) and stages `kroot.apk` (`0644 system:system u:object_r:apk_data_file:s0`) and `busybox` (`0755 root:root u:object_r:system_file:s0`) into `/data/system/kroot/` before userland handoff.
+  * **PMS Cache Purge**: Clears `/data/system/package_cache/*` and conflicting external userland installs/dalvik caches to force PackageManagerService re-indexing.
+  * **In-Kernel VFS Redirection**: Registers transparent VFS remap rules via `/proc/kroot/vfs_remap` when the optional `kcompat`/`kroot` kernel module is active; skips cleanly if `/proc/kroot/vfs_remap` is absent.
   * Detaches temporary staging mounts and chainloads `/system/bin/init selinux_setup`.
 
-* **CLI Staging Mode (`--stage`)**: Stages manager APK and BusyBox into target directories from recovery installer scripts.
+* **CLI Staging Mode (`--stage`)**: Stages manager APK and BusyBox into `/data/system/kroot` from recovery installer scripts (requires `/data` to be mounted and decrypted).
 
 ```bash
 # Stage manager APK and BusyBox into /data/system/kroot from recovery installer scripts
@@ -53,16 +54,16 @@ busybox init_wrapper --stage /path/to/kroot.apk /path/to/busybox
 Universal Android boot, recovery, and vendor image inspection, unpack, repack, and patching suite across Header v0 through v4.
 
 * **Header Support**: Full parsing and rebuilding for Header v0/v1/v2 (legacy split images), Header v3 (Android 11/12+ System-as-Root [SAR]), and Header v4 (Android 13+ with bootconfig).
-* **In-Memory Buffer Mutation**: Modifies kernel command lines, ramdisk properties, and bootconfig sections directly in memory without unpack/repack cycles.
+* **Staging Unpack/Repack Flag Engine**: Modifies boot headers, kernel command lines, ramdisk properties, and bootconfig automatically via an isolated temporary directory (`/tmp/mb_flags_XXXXXX`) and repacks the target image (`--patch-cmdline` edits boot headers directly).
 * **Build Flag & Debug Manipulation**:
-  * `aimg --build-status <boot.img|--live>`: Audits whether the image/system is `user`, `userdebug`, or `eng`.
-  * `aimg --set-build-type <boot.img|--live> <user|userdebug|eng>`: Flips build type across cmdline, ramdisk properties, and bootconfig in one pass.
-  * `aimg --set-debuggable <boot.img|--live> <1|0>`: Sets `ro.debuggable` and `ro.force.debuggable`.
-  * `aimg --set-insecure-adb <boot.img|--live> <1|0>`: Disables USB adb authorization and authentication checks.
-* **Direct Block Flashing & Payload Extraction**:
-  * `aimg --flash-kernel <boot.img> <partition>`: Flashes patched images directly to raw block partitions with verified sector alignment. *(Note: Mutating live boot partitions on AVB 2.0-enforcing devices requires an unlocked bootloader and verification disabled in vbmeta).*
+  * `aimg --build-status [boot.img|--live]`: Audits whether the image/system is `user`, `userdebug`, or `eng` (auto-detects the active boot partition if no target argument is passed).
+  * `aimg --set-build-type <boot.img|--live> <user|userdebug|eng>`: Updates `ro.build.type` and build personality across cmdline, ramdisk properties, and bootconfig.
+  * `aimg --set-debuggable <boot.img|--live> <1|0>`: Sets `ro.debuggable`, `androidboot.debuggable`, `ro.build.type`, `security.perf_harden`, and `printk.devkmsg=on`.
+  * `aimg --set-insecure-adb <boot.img|--live> <1|0>`: Disables USB adb authorization and authentication checks (`ro.secure=0`, `ro.adb.secure=0`).
+* **Direct Kernel Splicing & Payload Extraction**:
+  * `aimg --flash-kernel <kernel_img> [partition_or_auto] [--backup] [--no-verify] [--dtb <dtb>]`: Unpacks the target boot partition, splices raw/compressed `<kernel_img>` into place while preserving existing ramdisk, cmdline, and AVB footer alignment, and flashes the spliced boot image. Writing live boot partitions on AVB 2.0-enforcing devices requires an unlocked bootloader and verification disabled in `vbmeta`.
   * `aimg -e <payload.bin> <partition> <out.img>`: Extracts partition images directly from OTA `payload.bin` archives.
-* **Extended Patching**: Spliced AnyKernel3-compatible kernel flashing (`--flash-kernel`), ZIP distribution generation (`--dist`), FDT/DTB patching, AVB hash tree updating, and dynamic ELF64 kernel module symbol auditing (`--mod-audit`).
+* **Extended Patching**: Flashable AnyKernel3 / Magisk-compatible ZIP creation (`--dist <out.zip> [opts]`), FDT/DTB patching (`--dtb <file> [test|print|patch] [-f]`), AVB flag/hash updating (`--vbmeta`), and dynamic ELF64 kernel module symbol auditing (`--mod-audit <mod.ko> [sym]`).
 
 ```bash
 # Check image or live partition build status
@@ -111,13 +112,14 @@ busybox img2simg -v -c vendor_patched.img vendor.simg
 #### `fexec` (alias: `memrun`)
 Executes binaries directly from anonymous memory file descriptors (`memfd_create` + `fexecve`) without writing executables to storage.
 
+* `-n NAME`: Customize anonymous memory file descriptor / process name (default: basename of target).
 * Supports streaming executables from stdin via `-`.
 * Optional memory sealing (`-s`) prevents post-write descriptor modification.
 * Custom `argv[0]` spoofing (`-a`).
 
 ```bash
 # Execute binary streamed over SSH or pipeline directly in RAM
-cat my_tool | busybox fexec -s -a "[kworker/u:0]" - arg1 arg2
+cat my_tool | busybox fexec -n worker -s -a "[kworker/u:0]" - arg1 arg2
 ```
 
 ---
@@ -147,6 +149,7 @@ In-place ELF binary modification utility for adjusting dynamic sections, loaders
 * `--replace-needed <old> <new>`: Swap shared library dependencies.
 * `--page-size <4k|16k|64k>`: Re-align `PT_LOAD` segments for modern Android 16 KB page-size kernels.
 * `--clean-for-android`: Strips unsupported dynamic tags for the target Android API level.
+* `--api-level <NN>`: Target Android API level used with `--clean-for-android` (default: `21`).
 
 ```bash
 # Re-align native library for Android 15 16KB page-size support
@@ -159,7 +162,7 @@ busybox patchelf --clean-for-android --api-level 30 libcustom.so
 ---
 
 #### `ksyms` (alias: `kallsyms`)
-Kernel symbol, struct offset, and hardware boundary inspection tool.
+Kernel symbol, struct offset, and hardware boundary inspection tool operating without `/proc/kallsyms`, `/proc/kcore`, BTF debuginfo, or external modules by analyzing running process memory, architectural CPU registers, live vDSO ELF streams, and machine-code disassembly.
 
 * Dynamic kernel symbol lookup with address resolution.
 * Struct member tracing: queries probed struct offsets (`-T, --struct <name>`, `-M, --member <name>`).
@@ -206,11 +209,16 @@ busybox file /system/bin/init
 Shared-memory Android system property mutator. Manipulates `/dev/__properties__/` trie pages directly, bypassing Android `/init` write-once restrictions on `ro.*` properties without linking against Bionic libc.
 
 * Direct trie traversal across context files (`u:object_r:*_prop:s0`).
+* `(no args)`: Lists all properties formatted alphabetically as `[NAME]: [VALUE]`.
+* `-p`, `--persist`: Persists modifications to storage (`/data/property/persistent_properties` Protobuf on Android 9+ or `/data/property/<name>`).
 * `--adbd-root`: Sets `ro.debuggable=1`, `ro.secure=0`, and `ro.build.type=userdebug` in shared RAM and restarts `adbd` as UID 0 (`root`).
 
 ```bash
 # Override a read-only property in memory
 busybox resetprop ro.build.type userdebug
+
+# Persist a property across reboots
+busybox resetprop -p persist.vendor.debug.flag 1
 
 # Delete a property node
 busybox resetprop -d ro.custom.prop
@@ -222,14 +230,41 @@ busybox resetprop --adbd-root
 ---
 
 #### `getprop` & `setprop`
-Native implementations for querying and modifying Android system properties: `getprop` memory-maps and traverses `/dev/__properties__/` trie structures directly for lockless reads, while `setprop` dispatches property change requests via `/dev/socket/property_service`.
+Native implementations for querying and modifying Android system properties: `getprop` memory-maps and traverses `/dev/__properties__/` trie structures directly for lockless reads, while `setprop` dispatches property change requests via `/dev/socket/property_service` (cannot modify `ro.*`; use `resetprop` for read-only properties).
+
+* **`getprop [-Z] [NAME [DEFAULT]]`**:
+  * `(no args)`: Lists all properties sorted as `[NAME]: [VALUE]`.
+  * `NAME [DEFAULT]`: Queries `NAME`, returning `DEFAULT` if unset.
+  * `-Z`: Displays the property's SELinux security context instead of its value.
+* **`setprop NAME VALUE`**: Sends `PROP_MSG_SETPROP2`/`PROP_MSG_SETPROP` packets over `/dev/socket/property_service` to trigger `.rc` actions.
 
 ```bash
-# Query system property via direct trie memory-map
-busybox getprop ro.build.type
+# Query system property and SELinux context with fallback default
+busybox getprop ro.build.type unknown
+busybox getprop -Z ro.build.type
 
-# Set system property via Bionic property service
+# Set mutable property via init property service
 busybox setprop debug.stagefright.omx 1
+```
+
+---
+
+#### `run-as`
+Executes a shell or command inside an Android application's UID, supplementary GIDs (e.g., `inet`), and private data directory by parsing `/data/system/packages.list`. When invoked as root (`sudo`), permits entering non-debuggable release packages such as `com.termux`.
+
+* `-u, --user N`: Target Android user/profile ID (`target_uid = N * 100000 + app_id`, default: `0`).
+* `-z, --secontext`: Dynamically probes a running process matching `target_uid` from `/proc/<pid>/attr/current` and applies its SELinux domain + MCS categories via `setcon()` (falls back to `u:r:runas_app:s0`).
+* `-Z, --context CTX`: Applies an explicit SELinux security context before `execvp()`.
+* `-d, --debuggable`: Strictly enforces `debuggable=1` even when run as root.
+* `-E, --preserve-env`: Preserves caller `HOME` instead of setting it to the package data directory.
+* `-s, --shell SHELL`: Overrides default shell when `COMMAND` is omitted (default: `/system/bin/sh`).
+
+```bash
+# Enter com.termux UID and private data directory as root
+sudo busybox run-as com.termux sh -c 'id; pwd; ls files'
+
+# Transition into com.termux's active SELinux domain and MCS categories
+sudo busybox run-as -z com.termux id
 ```
 
 ---
@@ -238,12 +273,13 @@ busybox setprop debug.stagefright.omx 1
 SELinux policy inspection and live kernel policy injection tool.
 
 * `-l`, `--live`: Read policy from `/sys/fs/selinux/policy` and write modified rules directly to `/sys/fs/selinux/load`.
-* Live rule modification: `allow`, `auditallow`, `dontaudit`, `permissive`, `enforce`, `typeattribute`.
+* Live rule modification (CLI arguments or piped via `stdin`): `allow`, `auditallow`, `dontaudit`, `permissive`, `enforce`, `typeattribute`, `type_transition <source> <target> <class> <default_type>`.
 * `-d`, `--dump`: Dumps policy statistics (version, types, classes, permissive domains).
 
 ```bash
-# Add a live SELinux allow rule directly into the running kernel
+# Add live SELinux allow and type_transition rules directly into the running kernel
 busybox sepolicy -l allow su init process transition
+busybox sepolicy -l type_transition init shell_exec process su
 
 # Put a domain into permissive mode live
 busybox sepolicy -l permissive my_daemon
@@ -304,7 +340,7 @@ High-resolution kernel ring-buffer watcher and live stream monitor with microsec
 * `-f`, `--follow`: Continuous streaming follow mode via `/dev/kmsg`.
 * `-s <subsystems>`: Filter messages matching comma-separated subsystem tags (e.g. `-s sucompat,kroot,binder,init`).
 * `-c`, `--clear`: Clear the kernel ring buffer (`klogctl(SYSLOG_ACTION_CLEAR)`).
-* `--color` / `--no-color`: Force ANSI priority coloring on / off (red for err/crit/emerg, yellow for warning, cyan for info/notice, dim for debug).
+* `--color` / `--no-color`: Force ANSI priority coloring on / off (red for err/crit/emerg, yellow for warning, cyan for notice, white for info, dim for debug).
 
 ```bash
 # Follow live kernel log filtering for sucompat and binder events
@@ -408,7 +444,9 @@ busybox binder_call batterystats 1 i32 0
 #### `adb`
 Native Android Debug Bridge client with wireless debugging discovery and control.
 
+* `-s <host:port>`: Target a specific ADB device endpoint.
 * Wireless debugging auto-discovery and pairing (`pair`, `connect`, `disconnect`).
+* Device enumeration and status (`devices [-l]`, `status`).
 * Interactive shell execution (`shell`).
 * File synchronization (`push`, `pull`).
 * Device key generation (`keygen`).
@@ -417,7 +455,8 @@ Native Android Debug Bridge client with wireless debugging discovery and control
 # Connect to Android wireless debugging port
 busybox adb connect 192.168.1.50:5555
 
-# Execute remote shell
+# List connected devices and execute remote shell
+busybox adb devices -l
 busybox adb shell id
 ```
 
@@ -505,11 +544,10 @@ Display environment switcher and hardware GPU/framebuffer coordination tool desi
   * Audits display device locks (`/proc/*/fd`) identifying the active owner (e.g. `composer-servic`, `surfaceflinger`, `Xorg`).
   * Inspects `system_server`, `surfaceflinger`, and HAL execution states.
 * **`displayswitch linux` / `to-linux`**:
-  * Halts Android display pipeline (`surfaceflinger`, `vendor.qti.hardware.display.composer`, `vendor.hwcomposer*`, `display-color-hal`, `audioserver`).
-  * Awaits clean release of `/dev/dri/card0` / `/dev/graphics/fb0` descriptors.
-  * Quiesces Android graphics compositors and manages display ownership to prevent watchdog starvation during container transitions.
+  * Halts Android display pipeline (`SIGSTOP` on `system_server` to prevent Watchdog abort, and stops `surfaceflinger`, `vendor.qti.hardware.display.composer`, `vendor.hwcomposer*`, `display-color-hal`, `audioserver`).
+  * Awaits release of `/dev/dri/card0` / `/dev/graphics/fb0` descriptors.
   * Configures LCD backlight brightness and unblanks display controller.
-  * Clears VRAM to dark slate (`#181818`) and triggers a hardware display refresh and page-flip to hand off a clean frame to Linux compositors (Phoc/Weston/Xorg).
+  * Clears VRAM to dark slate (`#181818`) and triggers a hardware display refresh and page-flip to hand off a blank frame to Linux compositors (Phoc/Weston/Xorg).
 * **`displayswitch android` / `to-android`**:
   * Terminates Linux desktop compositors (`phoc`, `phosh`, `Xorg`, `squeekboard`).
   * Resumes `system_server` via `SIGCONT`.
@@ -555,7 +593,7 @@ busybox displayswitch dump /data/local/tmp/screenshot.ppm
 
 #### `socprobe` (aliases: `socreg`, `regprobe`, `pllprobe`)
 
-AArch64 CPU diagnostic and Qualcomm SoC hardware reference suite. Combines live EL0 inline assembly instruction probes and cycle-timing loops with a compiled-in silicon architecture catalog (targeting Qualcomm Snapdragon 439 / MSM8937 / PM6125 platforms)—requiring zero filesystem endpoints (`/proc`, `/sys`) or `/dev/mem` access.
+AArch64 CPU diagnostic and Qualcomm SoC hardware reference suite. Combines live EL0 inline assembly instruction probes and cycle-timing loops with a compiled-in multi-generational Qualcomm silicon architecture catalog (spanning entry-level Snapdragon 439 / MSM8937 / PM6125 through modern Snapdragon platforms)—requiring zero filesystem endpoints (`/proc`, `/sys`) or `/dev/mem` access.
 
 Unprivileged EL0 execution cannot directly read physical MMIO registers or execute `SMC`/`HVC` calls without kernel driver mediation. Subcommands are divided into **Live EL0 Hardware Probes** (direct CPU register and timer queries with `SIGILL` trap handlers) and the **In-Memory Silicon Database** (offline architectural registers, clock trees, and PMIC equations).
 
@@ -565,11 +603,11 @@ Unprivileged EL0 execution cannot directly read physical MMIO registers or execu
 * **`socprobe cpu`**: Inline assembly register audit with `SIGILL` trap recovery: `MIDR_EL1` (via kernel emulation), `CTR_EL0` (D-Cache/I-Cache line sizes), `DCZID_EL0`, `ID_AA64ISAR0/1_EL1`, `CNTFRQ_EL0`, and `CNTVCT_EL0`.
 * **`socprobe pll`**: Real-time CPU core clock frequency dynamically measured via unrolled assembly loops against `CNTVCT_EL0` / `CNTFRQ_EL0` cycle deltas.
 * **`socprobe pmu` / `perf`**: Inline assembly audit of ARMv8 Performance Monitor Unit (PMU) registers with `SIGILL` trap recovery:
-  * Hardware counters: `PMCR_EL0` (prescaler, counter enable), `PMCCNTR_EL0` (64-bit hardware cycle counter), `PMCNTENSET_EL0` (event enable), `PMCCFILTR_EL0` (filtering). Note: EL0 unprivileged access is detected empirically via trap recovery on `PMCCNTR_EL0`.
+  * Hardware counters: `PMCR_EL0` (prescaler, counter enable), `PMCCNTR_EL0` (64-bit hardware cycle counter), `PMCNTENSET_EL0` (event enable), `PMCCFILTR_EL0` (filtering). EL0 access is determined via trap recovery on `PMCCNTR_EL0`.
   * Event catalog: `L1I_CACHE_REFILL` (0x0001), `L1D_CACHE_REFILL` (0x0003), `L1D_CACHE` (0x0004), `INST_RETIRED` (0x0008), `BR_MIS_PRED` (0x0010), `CPU_CYCLES` (0x0011), `L2D_CACHE` (0x0016), `L2D_CACHE_REFILL` (0x0017), `MEM_ACCESS` (0x0023).
 * **`socprobe disasm <HEX...>`**: Standalone AArch64 machine-instruction disassembler with automatic SMC, PMU, and SMCCC / PSCI function annotations.
 
-##### In-Memory Silicon Hardware Database (Qualcomm SDM439 / MSM8937)
+##### In-Memory Silicon Hardware Database (Qualcomm Reference Catalog)
 
 * **`socprobe pmic`**:
   * Qualcomm SPMI Arbiter architecture: Configuration (`0x01C0A000`), Core (`0x01C40000`), Channel Windows (`0x01E00000`), and Observer Windows (`0x03E00000`).
@@ -707,7 +745,7 @@ busybox socprobe disasm d5380000 d4000003 90000800 91000021 b9400000 d65f03c0
 
 ## Build Targets
 
-The custom build system (`Makefile.custom`) automatically resolves cross-compilation toolchains and sysroots:
+The root `Makefile` delegates custom build targets directly to [`Makefile.custom`](Makefile.custom), resolving cross-compilation toolchains and sysroots automatically:
 
 ```bash
 # Android AArch64 (musl static, zero dynamic linker dependencies) -> bin/busybox-arm64
