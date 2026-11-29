@@ -466,6 +466,7 @@ core-y		:= \
 libs-y		:= \
 		archival/ \
 		archival/libarchive/ \
+		archival/squashfs/ \
 		console-tools/ \
 		coreutils/ \
 		coreutils/libcoreutils/ \

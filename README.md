@@ -10,7 +10,7 @@ All applets compile into a standalone static musl binary for AArch64 target devi
 
 | Category | Applets | Description |
 | :--- | :--- | :--- |
-| **1. Boot & Ramdisk** | `init_wrapper`, `aimg`, `simg2img`, `img2simg` | PID 1 init wrapper, boot image patcher, and sparse conversion suite |
+| **1. Boot & Ramdisk** | `init_wrapper`, `aimg`, `simg2img`, `img2simg`, `mksquashfs`, `sqfstar`, `unsquashfs`, `sqfscat` | PID 1 init wrapper, boot image patcher, sparse conversion, and SquashFS creation/extraction |
 | **2. ELF & Binary Tooling** | `fexec`, `readelf`, `patchelf`, `ksyms`, `nm`, `objdump`, `strip`, `file` | In-memory binary execution, ELF dynamic patching, and symbol analysis |
 | **3. Platform & SELinux** | `resetprop`, `getprop`, `setprop`, `run-as`, `sepolicy`, `getenforce`, `setenforce`, `selinuxenabled`, `sendevent`, `log`, `klog` | Shared-memory property engine, app UID switching, SELinux injector, input injection, and kernel ring buffer monitor |
 | **4. Android Binder IPC** | `servicelist`, `binder_ping`, `binder_dump`, `binder_call` | Pure C `/dev/binder` service discovery, latency benchmarking, and typed RPC transactions |
@@ -103,6 +103,28 @@ busybox simg2img system.img.sparsechunk.* system_raw.img
 
 # Compress raw partition image into Android sparse image with metrics
 busybox img2simg -v -c vendor_patched.img vendor.simg
+```
+
+---
+
+#### `mksquashfs`, `sqfstar`, `unsquashfs` & `sqfscat`
+Upstream `squashfs-tools` (4.7.5) integrated natively into BusyBox for creating, inspecting, streaming, and extracting SquashFS compressed read-only filesystem images without requiring kernel `mount`.
+
+* **Supported Compressors**: `gzip` (default), `lz4`, `xz`, `zstd`, and `lzo` (when built against target `liblzo2`, enabled in `bin/busybox-arm64`).
+* **`mksquashfs` & `sqfstar`**: Creates SquashFS images from directories (`mksquashfs`) or streamed tar archives (`sqfstar`), preserving extended attributes (`security.selinux` / `XATTR_SUPPORT`), block sizes (`-b`), UID/GID ownership (`-all-root`), and fragment deduplication.
+* **`unsquashfs` & `sqfscat`**: Lists (`-l`, `-ll`), inspects superblocks (`-s`), extracts (`-d DIR`, `-no-xattrs` when unprivileged), or streams files to `stdout` (`sqfscat` / `unsquashfs -cat`).
+
+```bash
+# Create a SquashFS image with zstd compression (run -help for full upstream syntax)
+busybox mksquashfs rootfs_dir out.sqfs -comp zstd -noappend
+
+# Inspect superblock and list contents
+busybox unsquashfs -s out.sqfs
+busybox unsquashfs -ll out.sqfs
+
+# Extract image or stream a single file directly to stdout
+busybox unsquashfs -d extracted_dir out.sqfs
+busybox sqfscat out.sqfs /etc/hosts
 ```
 
 ---

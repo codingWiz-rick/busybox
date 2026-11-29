@@ -183,6 +183,15 @@ ifeq ($(CONFIG_ADB),y)
 LDLIBS += ssl crypto z
 endif
 
+ifneq ($(filter y,$(CONFIG_MKSQUASHFS) $(CONFIG_UNSQUASHFS)),)
+LDLIBS += z lz4 lzma zstd m pthread
+LZO_AVAILABLE := $(shell printf '#include <lzo/lzo1x.h>\nint main(void){return 0;}\n' >bb_lzo.c; $(CC) $(CFLAGS) $(CFLAGS_busybox) -llzo2 -o /dev/null bb_lzo.c >/dev/null 2>&1 && echo "y"; rm -f bb_lzo.c)
+ifeq ($(LZO_AVAILABLE),y)
+LDLIBS += lzo2
+CPPFLAGS += -DLZO_SUPPORT
+endif
+endif
+
 ifeq ($(CONFIG_SELINUX),y)
 SELINUX_PC_MODULES = libselinux libsepol
 $(eval $(call pkg_check_modules,SELINUX,$(SELINUX_PC_MODULES)))
