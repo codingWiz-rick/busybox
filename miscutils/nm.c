@@ -34,6 +34,7 @@
 //usage:     "\n	-C, --demangle		Decode low-level symbol names into user-level names"
 
 #include "libbb.h"
+#include "binutils_demangle.h"
 #include <elf.h>
 #include <sys/mman.h>
 
@@ -213,6 +214,7 @@ int nm_main(int argc, char **argv)
 	int opt_reverse_sort = 0;
 	int opt_undefined_only = 0;
 	int opt_defined_only = 0;
+	int opt_demangle = 0;
 	int file_count = 0;
 	int file_start_idx = 0;
 	int i;
@@ -238,7 +240,7 @@ int nm_main(int argc, char **argv)
 		} else if (!strcmp(arg, "--defined-only")) {
 			opt_defined_only = 1;
 		} else if (!strcmp(arg, "-C") || !strcmp(arg, "--demangle")) {
-			/* Accepted for compatibility */
+			opt_demangle = 1;
 		} else if (arg[0] == '-' && arg[1] != '\0') {
 			/* Check multiple short flags */
 			const char *p = arg + 1;
@@ -251,7 +253,7 @@ int nm_main(int argc, char **argv)
 				else if (*p == 'p') opt_no_sort = 1;
 				else if (*p == 'r') opt_reverse_sort = 1;
 				else if (*p == 'u') opt_undefined_only = 1;
-				else if (*p == 'C') {}
+				else if (*p == 'C') opt_demangle = 1;
 				else bb_error_msg_and_die("invalid option -- '%c'", *p);
 				p++;
 			}
@@ -437,21 +439,34 @@ int nm_main(int argc, char **argv)
 		for (size_t sidx = 0; sidx < sym_count; sidx++) {
 			size_t idx = opt_reverse_sort ? (sym_count - 1 - sidx) : sidx;
 			const struct nm_sym *s = &symbols[idx];
+			char *demangled = NULL;
+			const char *disp_name = s->name;
+
+#if ENABLE_CXXFILT
+			if (opt_demangle) {
+				demangled = bb_demangle_symbol(s->name, BB_DMGL_DEFAULT, 0);
+				if (demangled)
+					disp_name = demangled;
+			}
+#else
+			(void)opt_demangle;
+#endif
 
 			if (opt_print_file)
 				printf("%s:", filename);
 
 			if (s->is_undef) {
 				if (ctx.is_64)
-					printf("                 %c %s\n", s->type, s->name);
+					printf("                 %c %s\n", s->type, disp_name);
 				else
-					printf("         %c %s\n", s->type, s->name);
+					printf("         %c %s\n", s->type, disp_name);
 			} else {
 				if (ctx.is_64)
-					printf("%016llx %c %s\n", (unsigned long long)s->val, s->type, s->name);
+					printf("%016llx %c %s\n", (unsigned long long)s->val, s->type, disp_name);
 				else
-					printf("%08llx %c %s\n", (unsigned long long)s->val, s->type, s->name);
+					printf("%08llx %c %s\n", (unsigned long long)s->val, s->type, disp_name);
 			}
+			free(demangled);
 		}
 
 		free(symbols);

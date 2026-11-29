@@ -11,7 +11,7 @@ All applets compile into a standalone static musl binary for AArch64 target devi
 | Category | Applets | Description |
 | :--- | :--- | :--- |
 | **1. Boot & Ramdisk** | `init_wrapper`, `aimg`, `simg2img`, `img2simg`, `mksquashfs`, `sqfstar`, `unsquashfs`, `sqfscat` | PID 1 init wrapper, boot image patcher, sparse conversion, and SquashFS creation/extraction |
-| **2. ELF & Binary Tooling** | `fexec`, `readelf`, `patchelf`, `ksyms`, `nm`, `objdump`, `strip`, `file` | In-memory binary execution, ELF dynamic patching, and symbol analysis |
+| **2. ELF & Binary Tooling** | `fexec`, `readelf`, `patchelf`, `ksyms`, `nm`, `objdump`, `objcopy`, `size`, `ranlib`, `ar`, `addr2line`, `c++filt`, `strip`, `file` | In-memory binary execution, ELF dynamic patching, object/archive binutils, DWARF line resolution, and C++ demangling |
 | **3. Platform & SELinux** | `resetprop`, `getprop`, `setprop`, `run-as`, `sepolicy`, `getenforce`, `setenforce`, `selinuxenabled`, `sendevent`, `log`, `klog` | Shared-memory property engine, app UID switching, SELinux injector, input injection, and kernel ring buffer monitor |
 | **4. Android Binder IPC** | `servicelist`, `binder_ping`, `binder_dump`, `binder_call` | Pure C `/dev/binder` service discovery, latency benchmarking, and typed RPC transactions |
 | **5. Networking & Debugging** | `adb` | Standalone Android Debug Bridge client with wireless debugging discovery |
@@ -202,16 +202,41 @@ busybox ksyms -B
 
 ---
 
-#### `nm`, `objdump`, `strip`, `file`
-Standard binary utilities compiled natively:
-* **`nm`**: Lists symbol tables from object files, static libraries, and kernel modules.
+#### `nm`, `objdump`, `objcopy`, `size`, `ranlib`, `ar`, `addr2line`, `c++filt`, `strip`, `file`
+Standard ELF, DWARF, and `ar` archive binutils compiled natively with zero GPLv3/libbfd dependencies:
+* **`nm`**: Lists symbol tables from object files, static libraries, and kernel modules (`-C` enables C++ demangling via `c++filt`).
 * **`objdump`**: Disassembles executable sections and inspects raw object contents.
+* **`objcopy`**: Translates and edits ELF32/ELF64 object files, extracts raw binary payloads (`-O binary`), wraps raw blobs (`-I binary -B <arch> -O <elf>`), splits debuginfo (`--only-keep-debug` / `--add-gnu-debuglink`), and adds/dumps/renames/removes sections.
+* **`size`**: Reports section and segment sizes in Berkeley (`-B`), SysV (`-A`), and GNU (`-G`) formats across ELF objects and `.a` archives (`-t`, `--common`, `-d/-o/-x`).
+* **`ar` & `ranlib`**: Creates/extracts `.a` archives (`ar rc`) and generates SVR4/GNU `/` or `/SYM64/` symbol index tables (`ranlib`) preserving `//` longnames.
+* **`addr2line`**: Resolves code addresses to `file:line`, function names (`-f`), DWARF inline call chains (`-i`), and demangled signatures (`-C`) across DWARF v2–v5 debuginfo with `.symtab`/`.dynsym` fallback.
+* **`c++filt`**: Upstream `libiberty` (GPLv2+) Itanium V3 C++ symbol demangler (`-p`, `-t`, `-n`, `-_`, stream or CLI arguments).
 * **`strip`**: Removes symbols, debug sections, and notes (`.comment`, `.note*`, `.eh_frame`).
 * **`file`**: Identifies file types and ELF architectures.
 
 ```bash
-# List dynamic symbols from shared library
-busybox nm -D libnative.so
+# List dynamic or demangled symbols from shared library / object
+busybox nm -D -C libnative.so
+
+# Report section sizes in Berkeley or SysV formats
+busybox size -B -t libfoo.a
+busybox size -A prog
+
+# Create and index static archive for linking
+busybox ar rc libfoo.a foo.o bar.o
+busybox ranlib libfoo.a
+
+# Split debuginfo and extract raw section payload
+busybox objcopy --only-keep-debug prog prog.debug
+busybox objcopy --strip-all prog
+busybox objcopy --add-gnu-debuglink=prog.debug prog
+busybox objcopy -O binary -j .rodata prog rodata.bin
+
+# Resolve DWARF file:line and inline stack for address
+busybox addr2line -e prog -f -C -i -p 0x4004b0
+
+# Demangle Itanium V3 C++ symbols from CLI or stdin
+busybox c++filt _ZN4demo4Calc7computeEii
 
 # Disassemble machine code in .text section
 busybox objdump -d /system/bin/app_process64
