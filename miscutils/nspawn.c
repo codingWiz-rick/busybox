@@ -23,9 +23,11 @@
 
 //usage:#define nspawn_trivial_usage
 //usage:       "[-D DIR] [-b|-a] [-x] [-r] [-U] [-P] [-q] [-M NAME] [-u USER]\n"
-//usage:       "	[-E VAR=VAL] [--bind=SRC[:DST]] [CMD [ARGS...]]"
+//usage:       "	[-E VAR=VAL] [--bind=SRC[:DST]] [CMD [ARGS...]]\n"
+//usage:       "   or: nspawn --enter NAME [-u USER] [-C DIR] [-E VAR=VAL] [CMD [ARGS...]]\n"
+//usage:       "   or: nspawn --list"
 //usage:#define nspawn_full_usage "\n\n"
-//usage:       "Run a command or OS container in minimal Linux namespaces\n"
+//usage:       "Run or enter minimal Linux namespace containers\n"
 //usage:     "\n	-D, --directory=PATH	Container rootfs directory (default: .)"
 //usage:     "\n	-b, --boot		Boot init inside container"
 //usage:     "\n	-a, --as-pid2		Run PID 1 reaper and payload as child"
@@ -35,6 +37,8 @@
 //usage:     "\n	--private-network	Isolate network namespace (loopback only)"
 //usage:     "\n	-M, --machine=NAME	Container machine name and hostname"
 //usage:     "\n	--hostname=NAME		Override container UTS hostname"
+//usage:     "\n	--enter=NAME		Enter running container namespaces by machine name"
+//usage:     "\n	--list			List running containers"
 //usage:     "\n	-u, --user=USER		Run command as container user or UID"
 //usage:     "\n	--chown=UID[:GID]	Apply chown to container root / target"
 //usage:     "\n	-C, --chdir=PATH	Working directory inside container"
@@ -88,6 +92,7 @@ struct nspawn_cfg {
 	const char *dir;
 	const char *machine;
 	const char *hostname;
+	const char *enter_machine;
 	const char *user_spec;
 	const char *chdir_path;
 	const char *chown_spec;
@@ -99,6 +104,7 @@ struct nspawn_cfg {
 	bool private_net;
 	bool pipe_io;
 	bool quiet;
+	bool list_only;
 	bool has_chown;
 	uid_t chown_uid;
 	gid_t chown_gid;
@@ -112,6 +118,7 @@ struct nspawn_cfg {
 	char rootfs[PATH_MAX];
 	char stage_dir[PATH_MAX];
 	char cg_dir[PATH_MAX];
+	char pid_file[PATH_MAX];
 	int pty_master;
 	int pty_slave;
 	int sync_p2c[2];
@@ -445,16 +452,125 @@ static int run_as_pid2(const char *prog, char *const argv[])
 	return exit_rc;
 }
 
+static int wait_child_status(pid_t pid)
+{
+	int st = 0;
+
+	while (waitpid(pid, &st, 0) < 0) {
+		if (errno != EINTR)
+			return 127;
+	}
+	if (WIFEXITED(st))
+		return WEXITSTATUS(st);
+	if (WIFSIGNALED(st))
+		return 128 + WTERMSIG(st);
+	return 0;
+}
+
+/* Resolve -u identity inside container root, chdir, and drop privileges */
+static void setup_container_user(const struct nspawn_cfg *cfg,
+				 const char **home_out, const char **user_out)
+{
+	uid_t t_uid = 0;
+	gid_t t_gid = 0;
+	const char *t_home = "/root";
+	const char *t_user = "root";
+
+	if (cfg->user_spec && *cfg->user_spec) {
+		struct passwd *pw = getpwnam(cfg->user_spec);
+		if (pw) {
+			t_uid = pw->pw_uid;
+			t_gid = pw->pw_gid;
+			t_home = pw->pw_dir;
+			t_user = pw->pw_name;
+		} else {
+			t_uid = (uid_t)strtoul(cfg->user_spec, NULL, 10);
+			t_user = cfg->user_spec;
+		}
+	}
+
+	if (cfg->chdir_path && *cfg->chdir_path) {
+		if (chdir(cfg->chdir_path) < 0)
+			chdir("/");
+	} else if (chdir(t_home) < 0) {
+		chdir("/");
+	}
+
+	if (t_uid != 0 || t_gid != 0) {
+		setgroups(0, NULL);
+		if (t_gid != 0)
+			setresgid(t_gid, t_gid, t_gid);
+		if (t_uid != 0)
+			setresuid(t_uid, t_uid, t_uid);
+	}
+
+	*home_out = t_home;
+	*user_out = t_user;
+}
+
+static void setup_container_env(const struct nspawn_cfg *cfg,
+				const char *t_home, const char *t_user)
+{
+	char *term_copy = getenv("TERM") ? xstrdup(getenv("TERM")) : NULL;
+	char *pass_vals[MAX_EXTRA_ENVS];
+	int i;
+
+	memset(pass_vals, 0, sizeof(pass_vals));
+	for (i = 0; i < cfg->n_envs; i++) {
+		if (!strchr(cfg->envs[i], '=')) {
+			const char *val = getenv(cfg->envs[i]);
+			if (val)
+				pass_vals[i] = xstrdup(val);
+		}
+	}
+
+	clearenv();
+	setenv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", 1);
+	setenv("HOME", t_home, 1);
+	setenv("USER", t_user, 1);
+	setenv("LOGNAME", t_user, 1);
+	setenv("TERM", (term_copy && *term_copy) ? term_copy : "xterm-256color", 1);
+	/* systemd detect_container() checks exact known tokens such as "systemd-nspawn" */
+	setenv("container", "systemd-nspawn", 1);
+	free(term_copy);
+
+	for (i = 0; i < cfg->n_envs; i++) {
+		if (strchr(cfg->envs[i], '=')) {
+			putenv((char *)cfg->envs[i]);
+		} else if (pass_vals[i]) {
+			setenv(cfg->envs[i], pass_vals[i], 1);
+			free(pass_vals[i]);
+		}
+	}
+}
+
+static int exec_container_payload(const struct nspawn_cfg *cfg, bool allow_pid2)
+{
+	if (cfg->cmd_argc > 0 && cfg->cmd_argv) {
+		if (allow_pid2 && cfg->as_pid2)
+			return run_as_pid2(cfg->cmd_argv[0], cfg->cmd_argv);
+		execvp(cfg->cmd_argv[0], cfg->cmd_argv);
+		_exit(errno == ENOENT ? 127 : 126);
+	} else {
+		const char *sh = (access("/bin/bash", X_OK) == 0) ? "/bin/bash" : "/bin/sh";
+		char *sh_argv[2];
+
+		sh_argv[0] = (char *)sh;
+		sh_argv[1] = NULL;
+		if (allow_pid2 && cfg->as_pid2)
+			return run_as_pid2(sh, sh_argv);
+		execv(sh, sh_argv);
+		_exit(127);
+	}
+}
+
 static int container_child(void *arg)
 {
 	struct nspawn_cfg *cfg = (struct nspawn_cfg *)arg;
 	char sync_ch = 'R';
 	const char *hn;
-	uid_t t_uid = 0;
-	gid_t t_gid = 0;
 	const char *t_home = "/root";
 	const char *t_user = "root";
-	char *term_copy = NULL;
 	int i;
 
 	if (cfg->sync_p2c[1] >= 0) close(cfg->sync_p2c[1]);
@@ -488,33 +604,7 @@ static int container_child(void *arg)
 	if (cfg->read_only)
 		mount(NULL, "/", NULL, MS_REMOUNT | MS_RDONLY, NULL);
 
-	if (cfg->user_spec && *cfg->user_spec) {
-		struct passwd *pw = getpwnam(cfg->user_spec);
-		if (pw) {
-			t_uid = pw->pw_uid;
-			t_gid = pw->pw_gid;
-			t_home = pw->pw_dir;
-			t_user = pw->pw_name;
-		} else {
-			t_uid = (uid_t)strtoul(cfg->user_spec, NULL, 10);
-			t_user = cfg->user_spec;
-		}
-	}
-
-	if (cfg->chdir_path && *cfg->chdir_path) {
-		if (chdir(cfg->chdir_path) < 0)
-			chdir("/");
-	} else if (chdir(t_home) < 0) {
-		chdir("/");
-	}
-
-	if (t_uid != 0 || t_gid != 0) {
-		setgroups(0, NULL);
-		if (t_gid != 0)
-			setresgid(t_gid, t_gid, t_gid);
-		if (t_uid != 0)
-			setresuid(t_uid, t_uid, t_uid);
-	}
+	setup_container_user(cfg, &t_home, &t_user);
 
 	if (cfg->pty_slave >= 0) {
 		setsid();
@@ -526,31 +616,13 @@ static int container_child(void *arg)
 			close(cfg->pty_slave);
 	}
 
-	if (getenv("TERM"))
-		term_copy = xstrdup(getenv("TERM"));
-	clearenv();
-	setenv("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", 1);
-	setenv("HOME", t_home, 1);
-	setenv("USER", t_user, 1);
-	setenv("LOGNAME", t_user, 1);
-	setenv("TERM", (term_copy && *term_copy) ? term_copy : "xterm-256color", 1);
-	/* systemd detect_container() checks exact known tokens such as "systemd-nspawn" */
-	setenv("container", "systemd-nspawn", 1);
-	free(term_copy);
-
-	for (i = 0; i < cfg->n_envs; i++) {
-		if (strchr(cfg->envs[i], '=')) {
-			putenv((char *)cfg->envs[i]);
-		} else {
-			const char *val = getenv(cfg->envs[i]);
-			if (val)
-				setenv(cfg->envs[i], val, 1);
-		}
-	}
+	setup_container_env(cfg, t_home, t_user);
 
 	if (cfg->boot) {
+		/* Check systemd before /sbin/init so argv[0] reflects systemd for ps/pidof */
 		static const char *const init_bins[] = {
-			"/sbin/init", "/lib/systemd/systemd", "/etc/init", "/bin/init", "/bin/sh"
+			"/lib/systemd/systemd", "/usr/lib/systemd/systemd",
+			"/sbin/init", "/etc/init", "/bin/init", "/bin/sh"
 		};
 		const char *chosen = "/bin/sh";
 		char *boot_argv[64];
@@ -570,22 +642,7 @@ static int container_child(void *arg)
 		_exit(127);
 	}
 
-	if (cfg->cmd_argc > 0 && cfg->cmd_argv) {
-		if (cfg->as_pid2)
-			return run_as_pid2(cfg->cmd_argv[0], cfg->cmd_argv);
-		execvp(cfg->cmd_argv[0], cfg->cmd_argv);
-		_exit(errno == ENOENT ? 127 : 126);
-	} else {
-		const char *sh = (access("/bin/bash", X_OK) == 0) ? "/bin/bash" : "/bin/sh";
-		char *sh_argv[2];
-
-		sh_argv[0] = (char *)sh;
-		sh_argv[1] = NULL;
-		if (cfg->as_pid2)
-			return run_as_pid2(sh, sh_argv);
-		execv(sh, sh_argv);
-		_exit(127);
-	}
+	return exec_container_payload(cfg, true);
 }
 
 static void proxy_pty(int master_fd, pid_t cpid)
@@ -683,6 +740,9 @@ static void cleanup_stage(const struct nspawn_cfg *cfg)
 {
 	char *sub;
 
+	if (cfg->pid_file[0])
+		unlink(cfg->pid_file);
+
 	if (!cfg->stage_dir[0])
 		goto out_cg;
 	sub = xasprintf("%s/merged", cfg->stage_dir);
@@ -701,6 +761,495 @@ out_cg:
 		}
 		rmdir(cfg->cg_dir);
 	}
+}
+
+static bool is_valid_machine_name(const char *name)
+{
+	const char *p;
+	size_t len;
+
+	if (!name || !*name)
+		return false;
+	if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0)
+		return false;
+	len = strlen(name);
+	if (len >= 128)
+		return false;
+	for (p = name; *p; p++) {
+		unsigned char c = (unsigned char)*p;
+		if (c == '/' || c <= 0x20 || c >= 0x7f)
+			return false;
+	}
+	return true;
+}
+
+static const char *resolve_machine_name(const struct nspawn_cfg *cfg)
+{
+	const char *cand = NULL;
+
+	if (cfg->machine && *cfg->machine)
+		cand = cfg->machine;
+	else if (cfg->hostname && *cfg->hostname)
+		cand = cfg->hostname;
+	else if (cfg->rootfs[0])
+		cand = bb_basename(cfg->rootfs);
+
+	return (cand && is_valid_machine_name(cand)) ? cand : NULL;
+}
+
+static int pick_state_dir(char *out, size_t cap, bool create)
+{
+	static const char *const candidates[] = {
+		"/run/nspawn", "/tmp/.bb_nspawn", "/dev/.bb_nspawn"
+	};
+	static const char *const bases[] = {
+		"/run", "/tmp", "/dev"
+	};
+	size_t i;
+
+	for (i = 0; i < ARRAY_SIZE(candidates); i++) {
+		struct stat st;
+		if (stat(candidates[i], &st) == 0 && S_ISDIR(st.st_mode)) {
+			if (!create || access(candidates[i], W_OK | X_OK) == 0) {
+				snprintf(out, cap, "%s", candidates[i]);
+				return 0;
+			}
+		}
+	}
+	if (!create)
+		return -1;
+
+	for (i = 0; i < ARRAY_SIZE(bases); i++) {
+		struct stat st;
+		if (stat(bases[i], &st) == 0 && S_ISDIR(st.st_mode) &&
+		    access(bases[i], W_OK | X_OK) == 0) {
+			mode_t old_mask = umask(022);
+			int rc = mkdir(candidates[i], 0755);
+			umask(old_mask);
+			if (rc == 0 || errno == EEXIST) {
+				snprintf(out, cap, "%s", candidates[i]);
+				return 0;
+			}
+		}
+	}
+	return -1;
+}
+
+static void register_machine_state(struct nspawn_cfg *cfg, pid_t cpid)
+{
+	const char *mname = resolve_machine_name(cfg);
+	char state_dir[64];
+	mode_t old_mask;
+	int fd;
+
+	if (!mname || pick_state_dir(state_dir, sizeof(state_dir), true) < 0)
+		return;
+
+	snprintf(cfg->pid_file, sizeof(cfg->pid_file), "%s/%s.pid", state_dir, mname);
+	old_mask = umask(022);
+	fd = open(cfg->pid_file, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+	umask(old_mask);
+	if (fd >= 0) {
+		char *line = xasprintf("%d %d %s\n", (int)cpid, (int)getpid(), cfg->rootfs);
+		full_write(fd, line, strlen(line));
+		free(line);
+		close(fd);
+	} else {
+		cfg->pid_file[0] = '\0';
+	}
+}
+
+static bool pid_is_alive(pid_t pid)
+{
+	return pid > 1 && (kill(pid, 0) == 0 || errno == EPERM);
+}
+
+static bool parse_state_file(const char *path, pid_t *cpid_out, pid_t *sup_out,
+			     char *rootfs_out, size_t rcap)
+{
+	char buf[PATH_MAX + 64];
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	ssize_t n;
+	char *p, *end;
+	long cpid, sup = 0;
+
+	if (fd < 0)
+		return false;
+	n = read(fd, buf, sizeof(buf) - 1);
+	close(fd);
+	if (n <= 0)
+		return false;
+	buf[n] = '\0';
+
+	cpid = strtol(buf, &end, 10);
+	if (end == buf || cpid <= 1)
+		return false;
+	p = end;
+	while (*p == ' ' || *p == '\t')
+		p++;
+	if (isdigit((unsigned char)*p)) {
+		sup = strtol(p, &end, 10);
+		p = end;
+		while (*p == ' ' || *p == '\t')
+			p++;
+	}
+	if (rootfs_out && rcap > 0) {
+		size_t rlen = strcspn(p, "\r\n");
+		if (rlen >= rcap)
+			rlen = rcap - 1;
+		memcpy(rootfs_out, p, rlen);
+		rootfs_out[rlen] = '\0';
+	}
+	if (!pid_is_alive((pid_t)cpid))
+		return false;
+
+	*cpid_out = (pid_t)cpid;
+	if (sup_out)
+		*sup_out = (pid_t)sup;
+	return true;
+}
+
+static pid_t find_first_child_pid(pid_t sup_pid)
+{
+	DIR *d = opendir("/proc");
+	struct dirent *de;
+	pid_t found = -1;
+
+	if (!d)
+		return -1;
+	while ((de = readdir(d)) != NULL) {
+		char stat_path[64], buf[512];
+		char *rparen;
+		int fd, ppid = 0;
+		ssize_t n;
+		pid_t pid;
+
+		if (!isdigit((unsigned char)de->d_name[0]))
+			continue;
+		pid = (pid_t)atoi(de->d_name);
+		if (pid <= 1 || pid == getpid())
+			continue;
+		snprintf(stat_path, sizeof(stat_path), "/proc/%d/stat", (int)pid);
+		fd = open(stat_path, O_RDONLY | O_CLOEXEC);
+		if (fd < 0)
+			continue;
+		n = read(fd, buf, sizeof(buf) - 1);
+		close(fd);
+		if (n <= 0)
+			continue;
+		buf[n] = '\0';
+		rparen = strrchr(buf, ')');
+		if (!rparen || sscanf(rparen + 2, "%*c %d", &ppid) != 1)
+			continue;
+		if ((pid_t)ppid == sup_pid) {
+			found = pid;
+			break;
+		}
+	}
+	closedir(d);
+	return found;
+}
+
+/* Parse /proc/<pid>/cmdline to check if pid is an nspawn supervisor and extract metadata */
+static bool inspect_nspawn_cmdline(pid_t pid, char *name_out, size_t ncap,
+				   char *dir_out, size_t dcap)
+{
+	char path[64], buf[4096];
+	const char *args[128];
+	int fd, n_args = 0, idx = 0, i;
+	ssize_t n, pos = 0;
+	const char *machine = NULL, *dir = NULL, *resolved;
+
+	snprintf(path, sizeof(path), "/proc/%d/cmdline", (int)pid);
+	fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return false;
+	n = read(fd, buf, sizeof(buf) - 1);
+	close(fd);
+	if (n <= 0)
+		return false;
+	buf[n] = '\0';
+
+	while (pos < n && n_args < (int)ARRAY_SIZE(args)) {
+		args[n_args++] = buf + pos;
+		pos += (ssize_t)strlen(buf + pos) + 1;
+	}
+	if (n_args == 0)
+		return false;
+
+	if (strcmp(bb_basename(args[0]), "nspawn") == 0) {
+		idx = 1;
+	} else if (n_args >= 2 && strcmp(bb_basename(args[0]), "busybox") == 0 &&
+		   strcmp(args[1], "nspawn") == 0) {
+		idx = 2;
+	} else {
+		return false;
+	}
+
+	for (i = idx; i < n_args; i++) {
+		const char *a = args[i];
+		if ((strcmp(a, "--enter") == 0 || strncmp(a, "--enter=", 8) == 0 ||
+		     strcmp(a, "--list") == 0)) {
+			return false;
+		} else if ((strcmp(a, "-M") == 0 || strcmp(a, "--machine") == 0) && i + 1 < n_args) {
+			machine = args[++i];
+		} else if (strncmp(a, "--machine=", 10) == 0) {
+			machine = a + 10;
+		} else if ((strcmp(a, "-D") == 0 || strcmp(a, "--directory") == 0) && i + 1 < n_args) {
+			dir = args[++i];
+		} else if (strncmp(a, "--directory=", 12) == 0) {
+			dir = a + 12;
+		}
+	}
+
+	resolved = (machine && *machine) ? machine : (dir && *dir ? bb_basename(dir) : NULL);
+	if (!resolved || !is_valid_machine_name(resolved))
+		return false;
+	if (name_out && ncap > 0)
+		snprintf(name_out, ncap, "%s", resolved);
+	if (dir_out && dcap > 0)
+		snprintf(dir_out, dcap, "%s", (dir && *dir) ? dir : "-");
+	return true;
+}
+
+static pid_t find_machine_from_proc(const char *target, pid_t *sup_out)
+{
+	DIR *d = opendir("/proc");
+	struct dirent *de;
+	pid_t found = -1;
+
+	if (!d)
+		return -1;
+	while ((de = readdir(d)) != NULL) {
+		char mname[128], rdir[PATH_MAX];
+		pid_t sup, cpid;
+
+		if (!isdigit((unsigned char)de->d_name[0]))
+			continue;
+		sup = (pid_t)atoi(de->d_name);
+		if (sup <= 1 || sup == getpid())
+			continue;
+		if (!inspect_nspawn_cmdline(sup, mname, sizeof(mname), rdir, sizeof(rdir)))
+			continue;
+		if (strcmp(mname, target) != 0)
+			continue;
+		cpid = find_first_child_pid(sup);
+		if (pid_is_alive(cpid)) {
+			found = cpid;
+			if (sup_out)
+				*sup_out = sup;
+			break;
+		}
+	}
+	closedir(d);
+	return found;
+}
+
+static pid_t resolve_machine_pid(const char *machine, pid_t *sup_out)
+{
+	char state_dir[64];
+	pid_t cpid = -1, sup = 0;
+
+	if (!is_valid_machine_name(machine))
+		return -1;
+
+	if (pick_state_dir(state_dir, sizeof(state_dir), false) == 0) {
+		char *pfile = xasprintf("%s/%s.pid", state_dir, machine);
+		if (parse_state_file(pfile, &cpid, &sup, NULL, 0)) {
+			if (sup_out)
+				*sup_out = sup;
+			free(pfile);
+			return cpid;
+		}
+		unlink(pfile);
+		free(pfile);
+	}
+
+	return find_machine_from_proc(machine, sup_out);
+}
+
+static int list_machines(void)
+{
+	char state_dir[64];
+	pid_t seen_sups[64];
+	int n_seen = 0;
+	bool header_printed = false;
+	DIR *d;
+
+	if (pick_state_dir(state_dir, sizeof(state_dir), false) == 0) {
+		d = opendir(state_dir);
+		if (d) {
+			struct dirent *de;
+			while ((de = readdir(d)) != NULL) {
+				size_t len = strlen(de->d_name);
+				char mname[128], rdir[PATH_MAX];
+				char *pfile;
+				pid_t cpid = -1, sup = 0;
+
+				if (len <= 4 || strcmp(de->d_name + len - 4, ".pid") != 0)
+					continue;
+				if (len - 4 >= sizeof(mname))
+					continue;
+				memcpy(mname, de->d_name, len - 4);
+				mname[len - 4] = '\0';
+				pfile = xasprintf("%s/%s", state_dir, de->d_name);
+				if (parse_state_file(pfile, &cpid, &sup, rdir, sizeof(rdir))) {
+					if (!header_printed) {
+						printf("%-20s %-8s %-10s %s\n", "MACHINE", "PID", "SUPERVISOR", "ROOTFS");
+						header_printed = true;
+					}
+					printf("%-20s %-8d %-10d %s\n",
+					       mname, (int)cpid, (int)sup, rdir[0] ? rdir : "-");
+					if (sup > 0 && n_seen < (int)ARRAY_SIZE(seen_sups))
+						seen_sups[n_seen++] = sup;
+				}
+				free(pfile);
+			}
+			closedir(d);
+		}
+	}
+
+	d = opendir("/proc");
+	if (d) {
+		struct dirent *de;
+		while ((de = readdir(d)) != NULL) {
+			char mname[128], rdir[PATH_MAX];
+			pid_t sup, cpid;
+			int i;
+			bool seen = false;
+
+			if (!isdigit((unsigned char)de->d_name[0]))
+				continue;
+			sup = (pid_t)atoi(de->d_name);
+			for (i = 0; i < n_seen; i++) {
+				if (seen_sups[i] == sup) {
+					seen = true;
+					break;
+				}
+			}
+			if (seen || !inspect_nspawn_cmdline(sup, mname, sizeof(mname), rdir, sizeof(rdir)))
+				continue;
+			cpid = find_first_child_pid(sup);
+			if (!pid_is_alive(cpid))
+				continue;
+			if (!header_printed) {
+				printf("%-20s %-8s %-10s %s\n", "MACHINE", "PID", "SUPERVISOR", "ROOTFS");
+				header_printed = true;
+			}
+			printf("%-20s %-8d %-10d %s\n", mname, (int)cpid, (int)sup, rdir);
+		}
+		closedir(d);
+	}
+
+	if (!header_printed)
+		printf("No running containers found.\n");
+	return 0;
+}
+
+static int enter_container(const struct nspawn_cfg *cfg)
+{
+	static const struct {
+		const char *name;
+		int flag;
+		bool required_if_diff;
+	} enter_ns[] = {
+		{ "user",   CLONE_NEWUSER,   true  },
+		{ "ipc",    CLONE_NEWIPC,    true  },
+		{ "uts",    CLONE_NEWUTS,    true  },
+		{ "net",    CLONE_NEWNET,    true  },
+		{ "pid",    CLONE_NEWPID,    true  },
+		{ "cgroup", CLONE_NEWCGROUP, false },
+		{ "mnt",    CLONE_NEWNS,     true  },
+	};
+	int ns_fds[ARRAY_SIZE(enter_ns)];
+	pid_t target_pid;
+	char root_path[64];
+	int root_fd, i;
+	bool entered_pid = false;
+	const char *t_home = "/root";
+	const char *t_user = "root";
+
+	if (!is_valid_machine_name(cfg->enter_machine))
+		bb_error_msg_and_die("invalid machine name '%s'", cfg->enter_machine);
+
+	target_pid = resolve_machine_pid(cfg->enter_machine, NULL);
+	if (target_pid <= 1)
+		bb_error_msg_and_die("container '%s' is not running", cfg->enter_machine);
+
+	snprintf(root_path, sizeof(root_path), "/proc/%d/root", (int)target_pid);
+	root_fd = open(root_path, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	if (root_fd < 0)
+		bb_perror_msg_and_die("cannot open %s", root_path);
+
+	for (i = 0; i < (int)ARRAY_SIZE(enter_ns); i++) {
+		char self_ns[64], tgt_ns[64];
+		char self_link[128], tgt_link[128];
+		ssize_t sl, tl;
+
+		ns_fds[i] = -1;
+		snprintf(self_ns, sizeof(self_ns), "/proc/self/ns/%s", enter_ns[i].name);
+		snprintf(tgt_ns, sizeof(tgt_ns), "/proc/%d/ns/%s", (int)target_pid, enter_ns[i].name);
+
+		sl = readlink(self_ns, self_link, sizeof(self_link) - 1);
+		tl = readlink(tgt_ns, tgt_link, sizeof(tgt_link) - 1);
+		if (sl <= 0 || tl <= 0)
+			continue;
+		self_link[sl] = '\0';
+		tgt_link[tl] = '\0';
+		if (strcmp(self_link, tgt_link) == 0)
+			continue;
+
+		ns_fds[i] = open(tgt_ns, O_RDONLY | O_CLOEXEC);
+		if (ns_fds[i] < 0 && enter_ns[i].required_if_diff) {
+			int saved = errno;
+			close(root_fd);
+			while (--i >= 0) {
+				if (ns_fds[i] >= 0)
+					close(ns_fds[i]);
+			}
+			errno = saved;
+			bb_perror_msg_and_die("cannot open %s", tgt_ns);
+		}
+	}
+
+	for (i = 0; i < (int)ARRAY_SIZE(enter_ns); i++) {
+		if (ns_fds[i] < 0)
+			continue;
+		if (setns(ns_fds[i], enter_ns[i].flag) < 0) {
+			if (enter_ns[i].required_if_diff) {
+				const char *bad_ns = enter_ns[i].name;
+				int saved = errno;
+				int j;
+				close(ns_fds[i]);
+				close(root_fd);
+				for (j = i + 1; j < (int)ARRAY_SIZE(enter_ns); j++) {
+					if (ns_fds[j] >= 0)
+						close(ns_fds[j]);
+				}
+				errno = saved;
+				bb_perror_msg_and_die("setns(%s)", bad_ns);
+			}
+		} else if (enter_ns[i].flag == CLONE_NEWPID) {
+			entered_pid = true;
+		}
+		close(ns_fds[i]);
+	}
+
+	xfchdir(root_fd);
+	xchroot(".");
+	close(root_fd);
+
+	if (entered_pid) {
+		pid_t child = fork();
+		if (child < 0)
+			bb_perror_msg_and_die("fork");
+		if (child > 0)
+			return wait_child_status(child);
+	}
+
+	setup_container_user(cfg, &t_home, &t_user);
+	setup_container_env(cfg, t_home, t_user);
+	return exec_container_payload(cfg, false);
 }
 
 static void setup_container_cgroup(struct nspawn_cfg *cfg)
@@ -747,12 +1296,14 @@ int nspawn_main(int argc, char **argv)
 	char *stack = NULL;
 	pid_t cpid;
 	char ready = 'G';
-	int st = 0, exit_rc = 0;
+	int exit_rc = 0;
 	struct sigaction sa;
 	bool use_pty;
 
 	enum {
 		OPT_HOSTNAME = 256,
+		OPT_ENTER,
+		OPT_LIST,
 		OPT_PRIV_NET,
 		OPT_BIND,
 		OPT_BIND_RO,
@@ -770,6 +1321,8 @@ int nspawn_main(int argc, char **argv)
 		{ "private-network", no_argument,       NULL, OPT_PRIV_NET },
 		{ "machine",         required_argument, NULL, 'M' },
 		{ "hostname",        required_argument, NULL, OPT_HOSTNAME },
+		{ "enter",           required_argument, NULL, OPT_ENTER },
+		{ "list",            no_argument,       NULL, OPT_LIST },
 		{ "user",            required_argument, NULL, 'u' },
 		{ "chown",           required_argument, NULL, OPT_CHOWN },
 		{ "chdir",           required_argument, NULL, 'C' },
@@ -805,6 +1358,8 @@ int nspawn_main(int argc, char **argv)
 		case OPT_PRIV_NET: cfg.private_net = true; break;
 		case 'M': cfg.machine = optarg; break;
 		case OPT_HOSTNAME: cfg.hostname = optarg; break;
+		case OPT_ENTER: cfg.enter_machine = optarg; break;
+		case OPT_LIST: cfg.list_only = true; break;
 		case 'u': cfg.user_spec = optarg; break;
 		case OPT_CHOWN:
 			parse_uid_gid(optarg, &cfg.chown_uid, &cfg.chown_gid);
@@ -828,6 +1383,12 @@ int nspawn_main(int argc, char **argv)
 		cfg.cmd_argc = argc - optind;
 		cfg.cmd_argv = argv + optind;
 	}
+
+	if (cfg.list_only)
+		return list_machines();
+
+	if (cfg.enter_machine)
+		return enter_container(&cfg);
 
 	if (!cfg.dir)
 		cfg.dir = ".";
@@ -927,6 +1488,7 @@ int nspawn_main(int argc, char **argv)
 	}
 
 	g_leader_pid = cpid;
+	register_machine_state(&cfg, cpid);
 	memset(&sa, 0, sizeof(sa));
 	sa.sa_handler = parent_sighandler;
 	sigemptyset(&sa.sa_mask);
@@ -943,10 +1505,7 @@ int nspawn_main(int argc, char **argv)
 		cfg.pty_master = -1;
 	}
 
-	while (waitpid(cpid, &st, 0) < 0) {
-		if (errno != EINTR)
-			break;
-	}
+	exit_rc = wait_child_status(cpid);
 
 	g_leader_pid = 0;
 	free(stack);
@@ -956,11 +1515,6 @@ int nspawn_main(int argc, char **argv)
 		free(cfg.mounts[ch].src);
 		free(cfg.mounts[ch].dst);
 	}
-
-	if (WIFEXITED(st))
-		exit_rc = WEXITSTATUS(st);
-	else if (WIFSIGNALED(st))
-		exit_rc = 128 + WTERMSIG(st);
 
 	return exit_rc;
 }
