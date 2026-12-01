@@ -208,3 +208,6 @@ lib-$(CONFIG_FEATURE_CUT_REGEX) += xregcomp.o
 
 # Add the experimental logging functionality, only used by zcip
 lib-$(CONFIG_ZCIP) += logenv.o
+
+lib-$(CONFIG_NSPAWN) += bb_container.o
+lib-$(CONFIG_NSENTER) += bb_container.o

@@ -552,7 +552,7 @@ static int exec_container_payload(const struct nspawn_cfg *cfg, bool allow_pid2)
 		execvp(cfg->cmd_argv[0], cfg->cmd_argv);
 		_exit(errno == ENOENT ? 127 : 126);
 	} else {
-		const char *sh = (access("/bin/bash", X_OK) == 0) ? "/bin/bash" : "/bin/sh";
+		const char *sh = bb_find_container_shell(NULL);
 		char *sh_argv[2];
 
 		sh_argv[0] = (char *)sh;
@@ -763,26 +763,6 @@ out_cg:
 	}
 }
 
-static bool is_valid_machine_name(const char *name)
-{
-	const char *p;
-	size_t len;
-
-	if (!name || !*name)
-		return false;
-	if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0)
-		return false;
-	len = strlen(name);
-	if (len >= 128)
-		return false;
-	for (p = name; *p; p++) {
-		unsigned char c = (unsigned char)*p;
-		if (c == '/' || c <= 0x20 || c >= 0x7f)
-			return false;
-	}
-	return true;
-}
-
 static const char *resolve_machine_name(const struct nspawn_cfg *cfg)
 {
 	const char *cand = NULL;
@@ -794,55 +774,17 @@ static const char *resolve_machine_name(const struct nspawn_cfg *cfg)
 	else if (cfg->rootfs[0])
 		cand = bb_basename(cfg->rootfs);
 
-	return (cand && is_valid_machine_name(cand)) ? cand : NULL;
-}
-
-static int pick_state_dir(char *out, size_t cap, bool create)
-{
-	static const char *const candidates[] = {
-		"/run/nspawn", "/tmp/.bb_nspawn", "/dev/.bb_nspawn"
-	};
-	static const char *const bases[] = {
-		"/run", "/tmp", "/dev"
-	};
-	size_t i;
-
-	for (i = 0; i < ARRAY_SIZE(candidates); i++) {
-		struct stat st;
-		if (stat(candidates[i], &st) == 0 && S_ISDIR(st.st_mode)) {
-			if (!create || access(candidates[i], W_OK | X_OK) == 0) {
-				snprintf(out, cap, "%s", candidates[i]);
-				return 0;
-			}
-		}
-	}
-	if (!create)
-		return -1;
-
-	for (i = 0; i < ARRAY_SIZE(bases); i++) {
-		struct stat st;
-		if (stat(bases[i], &st) == 0 && S_ISDIR(st.st_mode) &&
-		    access(bases[i], W_OK | X_OK) == 0) {
-			mode_t old_mask = umask(022);
-			int rc = mkdir(candidates[i], 0755);
-			umask(old_mask);
-			if (rc == 0 || errno == EEXIST) {
-				snprintf(out, cap, "%s", candidates[i]);
-				return 0;
-			}
-		}
-	}
-	return -1;
+	return (cand && bb_is_valid_machine_name(cand)) ? cand : NULL;
 }
 
 static void register_machine_state(struct nspawn_cfg *cfg, pid_t cpid)
 {
 	const char *mname = resolve_machine_name(cfg);
-	char state_dir[64];
+	char state_dir[128];
 	mode_t old_mask;
 	int fd;
 
-	if (!mname || pick_state_dir(state_dir, sizeof(state_dir), true) < 0)
+	if (!mname || bb_container_state_dir(state_dir, sizeof(state_dir), 1) < 0)
 		return;
 
 	snprintf(cfg->pid_file, sizeof(cfg->pid_file), "%s/%s.pid", state_dir, mname);
@@ -857,293 +799,6 @@ static void register_machine_state(struct nspawn_cfg *cfg, pid_t cpid)
 	} else {
 		cfg->pid_file[0] = '\0';
 	}
-}
-
-static bool pid_is_alive(pid_t pid)
-{
-	return pid > 1 && (kill(pid, 0) == 0 || errno == EPERM);
-}
-
-static bool parse_state_file(const char *path, pid_t *cpid_out, pid_t *sup_out,
-			     char *rootfs_out, size_t rcap)
-{
-	char buf[PATH_MAX + 64];
-	int fd = open(path, O_RDONLY | O_CLOEXEC);
-	ssize_t n;
-	char *p, *end;
-	long cpid, sup = 0;
-
-	if (fd < 0)
-		return false;
-	n = read(fd, buf, sizeof(buf) - 1);
-	close(fd);
-	if (n <= 0)
-		return false;
-	buf[n] = '\0';
-
-	cpid = strtol(buf, &end, 10);
-	if (end == buf || cpid <= 1)
-		return false;
-	p = end;
-	while (*p == ' ' || *p == '\t')
-		p++;
-	if (isdigit((unsigned char)*p)) {
-		sup = strtol(p, &end, 10);
-		p = end;
-		while (*p == ' ' || *p == '\t')
-			p++;
-	}
-	if (rootfs_out && rcap > 0) {
-		size_t rlen = strcspn(p, "\r\n");
-		if (rlen >= rcap)
-			rlen = rcap - 1;
-		memcpy(rootfs_out, p, rlen);
-		rootfs_out[rlen] = '\0';
-	}
-	if (!pid_is_alive((pid_t)cpid))
-		return false;
-
-	*cpid_out = (pid_t)cpid;
-	if (sup_out)
-		*sup_out = (pid_t)sup;
-	return true;
-}
-
-static pid_t find_first_child_pid(pid_t sup_pid)
-{
-	DIR *d = opendir("/proc");
-	struct dirent *de;
-	pid_t found = -1;
-
-	if (!d)
-		return -1;
-	while ((de = readdir(d)) != NULL) {
-		char stat_path[64], buf[512];
-		char *rparen;
-		int fd, ppid = 0;
-		ssize_t n;
-		pid_t pid;
-
-		if (!isdigit((unsigned char)de->d_name[0]))
-			continue;
-		pid = (pid_t)atoi(de->d_name);
-		if (pid <= 1 || pid == getpid())
-			continue;
-		snprintf(stat_path, sizeof(stat_path), "/proc/%d/stat", (int)pid);
-		fd = open(stat_path, O_RDONLY | O_CLOEXEC);
-		if (fd < 0)
-			continue;
-		n = read(fd, buf, sizeof(buf) - 1);
-		close(fd);
-		if (n <= 0)
-			continue;
-		buf[n] = '\0';
-		rparen = strrchr(buf, ')');
-		if (!rparen || sscanf(rparen + 2, "%*c %d", &ppid) != 1)
-			continue;
-		if ((pid_t)ppid == sup_pid) {
-			found = pid;
-			break;
-		}
-	}
-	closedir(d);
-	return found;
-}
-
-/* Parse /proc/<pid>/cmdline to check if pid is an nspawn supervisor and extract metadata */
-static bool inspect_nspawn_cmdline(pid_t pid, char *name_out, size_t ncap,
-				   char *dir_out, size_t dcap)
-{
-	char path[64], buf[4096];
-	const char *args[128];
-	int fd, n_args = 0, idx = 0, i;
-	ssize_t n, pos = 0;
-	const char *machine = NULL, *dir = NULL, *resolved;
-
-	snprintf(path, sizeof(path), "/proc/%d/cmdline", (int)pid);
-	fd = open(path, O_RDONLY | O_CLOEXEC);
-	if (fd < 0)
-		return false;
-	n = read(fd, buf, sizeof(buf) - 1);
-	close(fd);
-	if (n <= 0)
-		return false;
-	buf[n] = '\0';
-
-	while (pos < n && n_args < (int)ARRAY_SIZE(args)) {
-		args[n_args++] = buf + pos;
-		pos += (ssize_t)strlen(buf + pos) + 1;
-	}
-	if (n_args == 0)
-		return false;
-
-	if (strcmp(bb_basename(args[0]), "nspawn") == 0) {
-		idx = 1;
-	} else if (n_args >= 2 && strcmp(bb_basename(args[0]), "busybox") == 0 &&
-		   strcmp(args[1], "nspawn") == 0) {
-		idx = 2;
-	} else {
-		return false;
-	}
-
-	for (i = idx; i < n_args; i++) {
-		const char *a = args[i];
-		if ((strcmp(a, "--enter") == 0 || strncmp(a, "--enter=", 8) == 0 ||
-		     strcmp(a, "--list") == 0)) {
-			return false;
-		} else if ((strcmp(a, "-M") == 0 || strcmp(a, "--machine") == 0) && i + 1 < n_args) {
-			machine = args[++i];
-		} else if (strncmp(a, "--machine=", 10) == 0) {
-			machine = a + 10;
-		} else if ((strcmp(a, "-D") == 0 || strcmp(a, "--directory") == 0) && i + 1 < n_args) {
-			dir = args[++i];
-		} else if (strncmp(a, "--directory=", 12) == 0) {
-			dir = a + 12;
-		}
-	}
-
-	resolved = (machine && *machine) ? machine : (dir && *dir ? bb_basename(dir) : NULL);
-	if (!resolved || !is_valid_machine_name(resolved))
-		return false;
-	if (name_out && ncap > 0)
-		snprintf(name_out, ncap, "%s", resolved);
-	if (dir_out && dcap > 0)
-		snprintf(dir_out, dcap, "%s", (dir && *dir) ? dir : "-");
-	return true;
-}
-
-static pid_t find_machine_from_proc(const char *target, pid_t *sup_out)
-{
-	DIR *d = opendir("/proc");
-	struct dirent *de;
-	pid_t found = -1;
-
-	if (!d)
-		return -1;
-	while ((de = readdir(d)) != NULL) {
-		char mname[128], rdir[PATH_MAX];
-		pid_t sup, cpid;
-
-		if (!isdigit((unsigned char)de->d_name[0]))
-			continue;
-		sup = (pid_t)atoi(de->d_name);
-		if (sup <= 1 || sup == getpid())
-			continue;
-		if (!inspect_nspawn_cmdline(sup, mname, sizeof(mname), rdir, sizeof(rdir)))
-			continue;
-		if (strcmp(mname, target) != 0)
-			continue;
-		cpid = find_first_child_pid(sup);
-		if (pid_is_alive(cpid)) {
-			found = cpid;
-			if (sup_out)
-				*sup_out = sup;
-			break;
-		}
-	}
-	closedir(d);
-	return found;
-}
-
-static pid_t resolve_machine_pid(const char *machine, pid_t *sup_out)
-{
-	char state_dir[64];
-	pid_t cpid = -1, sup = 0;
-
-	if (!is_valid_machine_name(machine))
-		return -1;
-
-	if (pick_state_dir(state_dir, sizeof(state_dir), false) == 0) {
-		char *pfile = xasprintf("%s/%s.pid", state_dir, machine);
-		if (parse_state_file(pfile, &cpid, &sup, NULL, 0)) {
-			if (sup_out)
-				*sup_out = sup;
-			free(pfile);
-			return cpid;
-		}
-		unlink(pfile);
-		free(pfile);
-	}
-
-	return find_machine_from_proc(machine, sup_out);
-}
-
-static int list_machines(void)
-{
-	char state_dir[64];
-	pid_t seen_sups[64];
-	int n_seen = 0;
-	bool header_printed = false;
-	DIR *d;
-
-	if (pick_state_dir(state_dir, sizeof(state_dir), false) == 0) {
-		d = opendir(state_dir);
-		if (d) {
-			struct dirent *de;
-			while ((de = readdir(d)) != NULL) {
-				size_t len = strlen(de->d_name);
-				char mname[128], rdir[PATH_MAX];
-				char *pfile;
-				pid_t cpid = -1, sup = 0;
-
-				if (len <= 4 || strcmp(de->d_name + len - 4, ".pid") != 0)
-					continue;
-				if (len - 4 >= sizeof(mname))
-					continue;
-				memcpy(mname, de->d_name, len - 4);
-				mname[len - 4] = '\0';
-				pfile = xasprintf("%s/%s", state_dir, de->d_name);
-				if (parse_state_file(pfile, &cpid, &sup, rdir, sizeof(rdir))) {
-					if (!header_printed) {
-						printf("%-20s %-8s %-10s %s\n", "MACHINE", "PID", "SUPERVISOR", "ROOTFS");
-						header_printed = true;
-					}
-					printf("%-20s %-8d %-10d %s\n",
-					       mname, (int)cpid, (int)sup, rdir[0] ? rdir : "-");
-					if (sup > 0 && n_seen < (int)ARRAY_SIZE(seen_sups))
-						seen_sups[n_seen++] = sup;
-				}
-				free(pfile);
-			}
-			closedir(d);
-		}
-	}
-
-	d = opendir("/proc");
-	if (d) {
-		struct dirent *de;
-		while ((de = readdir(d)) != NULL) {
-			char mname[128], rdir[PATH_MAX];
-			pid_t sup, cpid;
-			int i;
-			bool seen = false;
-
-			if (!isdigit((unsigned char)de->d_name[0]))
-				continue;
-			sup = (pid_t)atoi(de->d_name);
-			for (i = 0; i < n_seen; i++) {
-				if (seen_sups[i] == sup) {
-					seen = true;
-					break;
-				}
-			}
-			if (seen || !inspect_nspawn_cmdline(sup, mname, sizeof(mname), rdir, sizeof(rdir)))
-				continue;
-			cpid = find_first_child_pid(sup);
-			if (!pid_is_alive(cpid))
-				continue;
-			if (!header_printed) {
-				printf("%-20s %-8s %-10s %s\n", "MACHINE", "PID", "SUPERVISOR", "ROOTFS");
-				header_printed = true;
-			}
-			printf("%-20s %-8d %-10d %s\n", mname, (int)cpid, (int)sup, rdir);
-		}
-		closedir(d);
-	}
-
-	if (!header_printed)
-		printf("No running containers found.\n");
-	return 0;
 }
 
 static int enter_container(const struct nspawn_cfg *cfg)
@@ -1169,10 +824,11 @@ static int enter_container(const struct nspawn_cfg *cfg)
 	const char *t_home = "/root";
 	const char *t_user = "root";
 
-	if (!is_valid_machine_name(cfg->enter_machine))
+	if (strcmp(cfg->enter_machine, "auto") != 0 &&
+	    !bb_is_valid_machine_name(cfg->enter_machine))
 		bb_error_msg_and_die("invalid machine name '%s'", cfg->enter_machine);
 
-	target_pid = resolve_machine_pid(cfg->enter_machine, NULL);
+	target_pid = bb_resolve_container_pid(cfg->enter_machine, NULL);
 	if (target_pid <= 1)
 		bb_error_msg_and_die("container '%s' is not running", cfg->enter_machine);
 
@@ -1385,7 +1041,7 @@ int nspawn_main(int argc, char **argv)
 	}
 
 	if (cfg.list_only)
-		return list_machines();
+		return bb_list_containers();
 
 	if (cfg.enter_machine)
 		return enter_container(&cfg);

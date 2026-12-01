@@ -20,6 +20,10 @@
 //usage:       "[OPTIONS] [PROG ARGS]"
 //usage:#define nsenter_full_usage "\n"
 //usage:     "\n	-t PID		Target process to get namespaces from"
+//usage:     "\n	-M NAME		Target container dynamically by machine name (or 'auto')"
+//usage:     "\n	-C NAME		Enter container namespaces, root, wd, and clean env (-M NAME -a -r -w --clean-env)"
+//usage:     "\n	-l		List running containers"
+//usage:     "\n	-a		Enter all differing namespaces of target process"
 //usage:     "\n	-m[FILE]	Enter mount namespace"
 //usage:     "\n	-u[FILE]	Enter UTS namespace (hostname etc)"
 //usage:     "\n	-i[FILE]	Enter System V IPC namespace"
@@ -30,6 +34,7 @@
 //usage:     "\n	-G GID		Set gid in entered namespace"
 //usage:	IF_LONG_OPTS(
 //usage:     "\n	--preserve-credentials	Don't touch uids or gids"
+//usage:     "\n	--clean-env	Reset host env and load container PATH/HOME/SHELL dynamically"
 //usage:	)
 //usage:     "\n	-r[DIR]		Set root directory"
 //usage:     "\n	-w[DIR]		Set working directory"
@@ -77,7 +82,12 @@ enum {
 	OPT_root	= 1 << 9,
 	OPT_wd		= 1 << 10,
 	OPT_nofork	= 1 << 11,
-	OPT_prescred	= (1 << 12) * ENABLE_LONG_OPTS,
+	OPT_all		= 1 << 12,
+	OPT_machine	= 1 << 13,
+	OPT_container	= 1 << 14,
+	OPT_list	= 1 << 15,
+	OPT_prescred	= (1 << 16) * ENABLE_LONG_OPTS,
+	OPT_cleanenv	= (1 << 17) * ENABLE_LONG_OPTS,
 };
 enum {
 	NS_USR_POS = 0,
@@ -102,10 +112,10 @@ static const struct namespace_descr ns_list[] ALIGN_INT = {
 	{ CLONE_NEWNS,   "ns/mnt",  },
 };
 /*
- * Upstream nsenter doesn't support the short option for --preserve-credentials
+ * Upstream nsenter doesn't support the short option for --preserve-credentials / --clean-env
  * "+": stop on first non-option
  */
-static const char opt_str[] ALIGN1 = "+""U::i::u::n::p::m::""t:+S:+G:+r::w::F";
+static const char opt_str[] ALIGN1 = "+""U::i::u::n::p::m::""t:+S:+G:+r::w::FaM:C:l";
 
 #if ENABLE_LONG_OPTS
 static const char nsenter_longopts[] ALIGN1 =
@@ -121,7 +131,12 @@ static const char nsenter_longopts[] ALIGN1 =
 	"root\0"			Optional_argument	"r"
 	"wd\0"				Optional_argument	"w"
 	"no-fork\0"			No_argument		"F"
+	"all\0"				No_argument		"a"
+	"machine\0"			Required_argument	"M"
+	"container\0"			Required_argument	"C"
+	"list\0"			No_argument		"l"
 	"preserve-credentials\0"	No_argument		"\xff"
+	"clean-env\0"			No_argument		"\xfe"
 	;
 #endif
 
@@ -151,6 +166,24 @@ static int open_by_path_or_target(const char *path,
 	return xopen(path, O_RDONLY);
 }
 
+static int ns_differs_from_self(pid_t target_pid, const char *ns_nsfile)
+{
+	char self_path[64], tgt_path[64], self_link[128], tgt_link[128];
+	ssize_t sl, tl;
+
+	if (target_pid <= 0)
+		return 0;
+	snprintf(self_path, sizeof(self_path), "/proc/self/%s", ns_nsfile);
+	snprintf(tgt_path, sizeof(tgt_path), "/proc/%u/%s", (unsigned)target_pid, ns_nsfile);
+	sl = readlink(self_path, self_link, sizeof(self_link) - 1);
+	tl = readlink(tgt_path, tgt_link, sizeof(tgt_link) - 1);
+	if (sl <= 0 || tl <= 0)
+		return 0;
+	self_link[sl] = '\0';
+	tgt_link[tl] = '\0';
+	return strcmp(self_link, tgt_link) != 0;
+}
+
 int nsenter_main(int argc, char **argv) MAIN_EXTERNALLY_VISIBLE;
 int nsenter_main(int argc UNUSED_PARAM, char **argv)
 {
@@ -158,12 +191,15 @@ int nsenter_main(int argc UNUSED_PARAM, char **argv)
 	unsigned int opts;
 	const char *root_dir_str = NULL;
 	const char *wd_str = NULL;
+	const char *machine_name = NULL;
+	const char *container_name = NULL;
 	struct namespace_ctx ns_ctx_list[NS_COUNT];
 	int setgroups_failed;
 	int root_fd, wd_fd;
 	int target_pid = 0;
 	int uid = 0;
 	int gid = 0;
+	char *pid1_path = NULL, *pid1_container = NULL, *pid1_lang = NULL, *pid1_tz = NULL;
 
 	memset(ns_ctx_list, 0, sizeof(ns_ctx_list));
 
@@ -175,9 +211,45 @@ int nsenter_main(int argc UNUSED_PARAM, char **argv)
 			&ns_ctx_list[NS_PID_POS].path,
 			&ns_ctx_list[NS_MNT_POS].path,
 			&target_pid, &uid, &gid,
-			&root_dir_str, &wd_str
+			&root_dir_str, &wd_str,
+			&machine_name, &container_name
 	);
 	argv += optind;
+
+	if (opts & OPT_list)
+		return bb_list_containers();
+
+	if (opts & OPT_container) {
+		if (!machine_name)
+			machine_name = container_name;
+		opts |= OPT_all | OPT_root | OPT_wd | OPT_cleanenv;
+	}
+
+	if (machine_name) {
+		if (target_pid == 0) {
+			target_pid = bb_resolve_container_pid(machine_name, NULL);
+			if (target_pid <= 1)
+				bb_error_msg_and_die("container '%s' is not running", machine_name);
+		}
+		if (!(opts & ((1 << NS_COUNT) - 1)))
+			opts |= OPT_all;
+	}
+
+	if (opts & OPT_all) {
+		if (target_pid == 0)
+			bb_show_usage();
+		for (i = 0; i < NS_COUNT; i++) {
+			if (ns_differs_from_self(target_pid, ns_list[i].ns_nsfile8))
+				opts |= (1 << i);
+		}
+	}
+
+	if (opts & OPT_cleanenv) {
+		pid1_path = bb_read_proc_env_var(target_pid, "PATH");
+		pid1_container = bb_read_proc_env_var(target_pid, "container");
+		pid1_lang = bb_read_proc_env_var(target_pid, "LANG");
+		pid1_tz = bb_read_proc_env_var(target_pid, "TZ");
+	}
 
 	root_fd = wd_fd = -1;
 	if (opts & OPT_root)
@@ -249,12 +321,17 @@ int nsenter_main(int argc UNUSED_PARAM, char **argv)
 	/*
 	 * Entering the pid namespace implies forking unless it's been
 	 * explicitly requested by the user not to.
+	 * Use xfork() when mutating heap/environ under --clean-env.
 	 */
 	if (!(opts & OPT_nofork) && (opts & OPT_pid)) {
-		pid_t pid = xvfork();
+		pid_t pid = (opts & OPT_cleanenv) ? xfork() : xvfork();
 		if (pid > 0) {
 			/* Parent */
 			int exit_status = wait_for_exitstatus(pid);
+			free(pid1_path);
+			free(pid1_container);
+			free(pid1_lang);
+			free(pid1_tz);
 			if (WIFSIGNALED(exit_status))
 				kill_myself_with_sig(WTERMSIG(exit_status));
 			return WEXITSTATUS(exit_status);
@@ -269,6 +346,16 @@ int nsenter_main(int argc UNUSED_PARAM, char **argv)
 	}
 	if (opts & OPT_setuid)
 		xsetuid(uid);
+
+	if (opts & OPT_cleanenv) {
+		bb_container_clean_env((uid_t)uid, pid1_path, pid1_container,
+				       pid1_lang, pid1_tz,
+				       ((opts & OPT_wd) && !wd_str));
+		free(pid1_path);
+		free(pid1_container);
+		free(pid1_lang);
+		free(pid1_tz);
+	}
 
 	exec_prog_or_SHELL(argv);
 }

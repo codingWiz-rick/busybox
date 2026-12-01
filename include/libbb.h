@@ -1871,6 +1871,18 @@ void exec_prog_or_SHELL(char **argv) NORETURN FAST_FUNC;
  */
 const char *get_shell_name(void) FAST_FUNC;
 
+bool bb_is_valid_machine_name(const char *name) FAST_FUNC;
+int bb_container_state_dir(char *out, size_t cap, int create) FAST_FUNC;
+char *bb_read_proc_env_var(pid_t pid, const char *key) FAST_FUNC;
+pid_t bb_resolve_container_pid(const char *machine, pid_t *sup_out) FAST_FUNC;
+int bb_list_containers(void) FAST_FUNC;
+const char *bb_find_container_shell(const struct passwd *pw) FAST_FUNC;
+void bb_container_clean_env(uid_t uid, const char *pid1_path,
+			    const char *pid1_container,
+			    const char *pid1_lang,
+			    const char *pid1_tz,
+			    int do_chdir) FAST_FUNC;
+
 #if ENABLE_FEATURE_SETPRIV_CAPABILITIES || ENABLE_RUN_INIT
 unsigned cap_name_to_number(const char *cap) FAST_FUNC;
 void printf_cap(const char *pfx, unsigned cap_no) FAST_FUNC;
