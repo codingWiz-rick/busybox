@@ -48,6 +48,7 @@ struct flash_target_geometry {
 
 	/* AVB 2.0 footer inspection */
 	bool has_avb_footer;
+	uint64_t avb_footer_offset;
 	uint64_t avb_original_image_size;
 	uint64_t avb_vbmeta_offset;
 	uint64_t avb_vbmeta_size;

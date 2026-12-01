@@ -96,6 +96,7 @@
 #include <sys/ioctl.h>
 #include <linux/fs.h>
 #include <sys/sysmacros.h>
+#include <lzma.h>
 #include "flash_engine.h"
 
 #ifndef BLKGETSIZE64
@@ -2259,6 +2260,74 @@ static ssize_t copy_file_section(int out_fd, const char *src_path, uint32_t page
 	return written;
 }
 
+/*
+ * Compress @src to @dst in XZ format using liblzma with LZMA_CHECK_CRC32 so
+ * BusyBox's embedded unxz decoder (xmalloc_open_zipped_read_close) can read it.
+ */
+static int xz_liblzma_compress(const char *src, const char *dst, uint32_t preset) {
+	int in_fd, out_fd;
+	uint8_t in_buf[65536];
+	uint8_t out_buf[65536];
+	lzma_stream strm = LZMA_STREAM_INIT;
+	lzma_action action = LZMA_RUN;
+	lzma_ret lret;
+	int ret = -1;
+
+	in_fd = open_or_warn(src, O_RDONLY | O_CLOEXEC);
+	if (in_fd < 0) return -1;
+
+	out_fd = open3_or_warn(dst, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+	if (out_fd < 0) {
+		close(in_fd);
+		return -1;
+	}
+
+	if (lzma_easy_encoder(&strm, preset, LZMA_CHECK_CRC32) != LZMA_OK) {
+		goto out_close;
+	}
+
+	strm.avail_in = 0;
+	strm.next_out = out_buf;
+	strm.avail_out = sizeof(out_buf);
+
+	for (;;) {
+		if (strm.avail_in == 0 && action == LZMA_RUN) {
+			ssize_t nr = full_read(in_fd, in_buf, sizeof(in_buf));
+			if (nr < 0)
+				goto out_lzma;
+			strm.next_in = in_buf;
+			strm.avail_in = (size_t)nr;
+			if (nr == 0)
+				action = LZMA_FINISH;
+		}
+
+		lret = lzma_code(&strm, action);
+		if (strm.avail_out == 0 || lret == LZMA_STREAM_END) {
+			size_t have = sizeof(out_buf) - strm.avail_out;
+			if (have > 0 && full_write(out_fd, out_buf, have) != (ssize_t)have)
+				goto out_lzma;
+			strm.next_out = out_buf;
+			strm.avail_out = sizeof(out_buf);
+		}
+
+		if (lret == LZMA_STREAM_END) {
+			ret = 0;
+			break;
+		}
+		if (lret != LZMA_OK)
+			goto out_lzma;
+	}
+
+out_lzma:
+	lzma_end(&strm);
+out_close:
+	close(in_fd);
+	close(out_fd);
+	if (ret != 0)
+		unlink(dst);
+	return ret;
+}
+
 static int compress_file_format(const char *src, const char *dst, uint8_t fmt) {
 	int out_tfd;
 	const char *prog = "gzip";
@@ -2271,9 +2340,11 @@ static int compress_file_format(const char *src, const char *dst, uint8_t fmt) {
 		return lz4_legacy_compress(src, dst, true);
 	} else if (fmt == BOOT_FMT_LZ4) {
 		return lz4_frame_compress(src, dst);
+	} else if (fmt == BOOT_FMT_XZ) {
+		return xz_liblzma_compress(src, dst, 6);
 	}
 
-	if (fmt == BOOT_FMT_XZ || fmt == BOOT_FMT_LZMA) {
+	if (fmt == BOOT_FMT_LZMA) {
 		prog = "xz";
 		arg = "-c";
 	} else if (fmt == BOOT_FMT_BZIP2) {
@@ -3011,6 +3082,13 @@ static void cpio_free_all(cpio_node_t *head) {
 	}
 }
 
+/* Write an 8-character uppercase hex field without writing a trailing NUL past the 8-byte slot. */
+static void cpio_write_hex8(char dst[8], uint32_t val) {
+	char buf[9];
+	snprintf(buf, sizeof(buf), "%08X", val);
+	memcpy(dst, buf, 8);
+}
+
 static int cpio_write_all(const char *path, cpio_node_t *head) {
 	char tmp_path[PATH_MAX];
 	int fd;
@@ -3029,18 +3107,18 @@ static int cpio_write_all(const char *path, cpio_node_t *head) {
 		size_t data_pad;
 
 		memcpy(h.magic, "070701", 6);
-		snprintf(h.ino, sizeof(h.ino) + 1, "%08X", curr->ino ? curr->ino : 1);
-		snprintf(h.mode, sizeof(h.mode) + 1, "%08X", curr->mode);
-		snprintf(h.uid, sizeof(h.uid) + 1, "%08X", curr->uid);
-		snprintf(h.gid, sizeof(h.gid) + 1, "%08X", curr->gid);
-		snprintf(h.nlink, sizeof(h.nlink) + 1, "%08X", curr->nlink ? curr->nlink : 1);
-		snprintf(h.mtime, sizeof(h.mtime) + 1, "%08X", curr->mtime);
-		snprintf(h.filesize, sizeof(h.filesize) + 1, "%08X", curr->filesize);
-		snprintf(h.maj, sizeof(h.maj) + 1, "%08X", curr->maj);
-		snprintf(h.min, sizeof(h.min) + 1, "%08X", curr->min);
-		snprintf(h.rmaj, sizeof(h.rmaj) + 1, "%08X", curr->rmaj);
-		snprintf(h.rmin, sizeof(h.rmin) + 1, "%08X", curr->rmin);
-		snprintf(h.namesize, sizeof(h.namesize) + 1, "%08X", namesize);
+		cpio_write_hex8(h.ino, curr->ino ? curr->ino : 1);
+		cpio_write_hex8(h.mode, curr->mode);
+		cpio_write_hex8(h.uid, curr->uid);
+		cpio_write_hex8(h.gid, curr->gid);
+		cpio_write_hex8(h.nlink, curr->nlink ? curr->nlink : 1);
+		cpio_write_hex8(h.mtime, curr->mtime);
+		cpio_write_hex8(h.filesize, curr->filesize);
+		cpio_write_hex8(h.maj, curr->maj);
+		cpio_write_hex8(h.min, curr->min);
+		cpio_write_hex8(h.rmaj, curr->rmaj);
+		cpio_write_hex8(h.rmin, curr->rmin);
+		cpio_write_hex8(h.namesize, namesize);
 		memset(h.check, '0', 8);
 
 		full_write(fd, &h, sizeof(h));
@@ -3067,7 +3145,7 @@ static int cpio_write_all(const char *path, cpio_node_t *head) {
 
 		memset(&tr, '0', sizeof(tr));
 		memcpy(tr.magic, "070701", 6);
-		snprintf(tr.namesize, sizeof(tr.namesize) + 1, "%08X", namesize);
+		cpio_write_hex8(tr.namesize, namesize);
 		full_write(fd, &tr, sizeof(tr));
 		full_write(fd, trailer_name, namesize);
 		head_bytes = sizeof(tr) + namesize;
@@ -3892,12 +3970,72 @@ static int magiskboot_cpio(int argc, char **argv) {
 }
 
 /*
+ * Ensure every intermediate directory component of @name exists in the CPIO
+ * list before any child entry so initramfs extraction creates parent paths.
+ */
+static void cpio_ensure_parent_dirs(cpio_node_t **head_ptr, const char *name)
+{
+	char parent[PATH_MAX];
+	size_t len;
+	const char *p;
+
+	if (!head_ptr || !name)
+		return;
+
+	len = strlen(name);
+	if (len >= sizeof(parent))
+		return;
+
+	p = name;
+	while ((p = strchr(p, '/')) != NULL) {
+		size_t dir_len = (size_t)(p - name);
+		if (dir_len > 0 && dir_len < sizeof(parent)) {
+			cpio_node_t *curr;
+			bool exists = false;
+
+			memcpy(parent, name, dir_len);
+			parent[dir_len] = '\0';
+
+			for (curr = *head_ptr; curr; curr = curr->next) {
+				if (strcmp(curr->name, parent) == 0) {
+					exists = true;
+					break;
+				}
+			}
+
+			if (!exists) {
+				cpio_node_t *dir_node = xzalloc(sizeof(*dir_node));
+				cpio_node_t **ins_ptr = head_ptr;
+
+				dir_node->name = xstrdup(parent);
+				dir_node->mode = 0040755;
+				dir_node->nlink = 2;
+
+				while (*ins_ptr) {
+					if (strncmp((*ins_ptr)->name, parent, dir_len) == 0 &&
+					    (*ins_ptr)->name[dir_len] == '/') {
+						break;
+					}
+					ins_ptr = &(*ins_ptr)->next;
+				}
+				dir_node->next = *ins_ptr;
+				*ins_ptr = dir_node;
+			}
+		}
+		p++;
+	}
+}
+
+/*
  * Set or replace an entry in the in-memory CPIO linked list.
  * Takes ownership of data.
  */
 static void cpio_set_file(cpio_node_t **head_ptr, const char *name, uint32_t mode, void *data, uint32_t size)
 {
 	cpio_node_t *curr;
+
+	cpio_ensure_parent_dirs(head_ptr, name);
+
 	for (curr = *head_ptr; curr; curr = curr->next) {
 		if (strcmp(curr->name, name) == 0) {
 			free(curr->data);
@@ -3924,7 +4062,7 @@ static void cpio_set_file(cpio_node_t **head_ptr, const char *name, uint32_t mod
 /*
  * Append a single-line entry to a text file in CPIO if not already present.
  */
-static void cpio_append_line_if_missing(cpio_node_t **head_ptr, const char *path, const char *line)
+static void __attribute__((unused)) cpio_append_line_if_missing(cpio_node_t **head_ptr, const char *path, const char *line)
 {
 	cpio_node_t *curr;
 	size_t line_len = strlen(line);

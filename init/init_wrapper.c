@@ -1053,87 +1053,6 @@ static int second_stage_init(int argc UNUSED_PARAM, char **argv)
 	return 1;
 }
 
-static bool setup_second_stage_hijack(const char *target_init)
-{
-	int fd;
-	struct stat st;
-	uint8_t *buf;
-	size_t i;
-	int patches = 0;
-	ssize_t nread, nwrote;
-	static const char target_str[] = "/system/bin/init"; // 16 bytes: 15 chars + '\0'
-	static const char hijack_str[] = "/data/init_wrap";  // 16 bytes: 15 chars + '\0'
-
-	/* 1. Mount tmpfs on /data in first-stage rootfs */
-	mkdir("/data", 0755);
-	if (mount("tmpfs", "/data", "tmpfs", 0, "mode=0755") != 0 && errno != EBUSY) {
-		kmsg_puts(TAG_WARN, "Failed to mount tmpfs on /data for second-stage hijack");
-		return false;
-	}
-
-	/* 2. Copy current BusyBox binary to /data/init_wrap */
-	if (copy_file("/sbin/busybox", "/data/init_wrap", FILEUTILS_FORCE) != 0) {
-		if (copy_file("/proc/self/exe", "/data/init_wrap", FILEUTILS_FORCE) != 0) {
-			copy_file("/init", "/data/init_wrap", FILEUTILS_FORCE);
-		}
-	}
-	chmod("/data/init_wrap", 0755);
-
-	/* 3. Patch /system/bin/init in target_init (typically /init.real) */
-	/* Ensure rootfs is writable before opening target_init */
-	mount(NULL, "/", NULL, MS_REMOUNT, NULL);
-
-	fd = open(target_init, O_RDWR | O_CLOEXEC);
-	if (fd < 0) {
-		kmsg_puts(TAG_WARN, "Cannot open target_init for second-stage patching");
-		return false;
-	}
-
-	if (fstat(fd, &st) < 0 || st.st_size < 1024) {
-		close(fd);
-		return false;
-	}
-
-	buf = malloc(st.st_size);
-	if (!buf) {
-		close(fd);
-		return false;
-	}
-
-	nread = full_read(fd, buf, st.st_size);
-	if (nread != (ssize_t)st.st_size) {
-		free(buf);
-		close(fd);
-		return false;
-	}
-
-	/* Search and patch all null-terminated occurrences of "/system/bin/init" */
-	for (i = 0; i + 16 <= (size_t)st.st_size; i++) {
-		if (memcmp(buf + i, target_str, 16) == 0) {
-			memcpy(buf + i, hijack_str, 16);
-			patches++;
-		}
-	}
-
-	if (patches > 0) {
-		lseek(fd, 0, SEEK_SET);
-		nwrote = full_write(fd, buf, st.st_size);
-		if (nwrote == (ssize_t)st.st_size) {
-			char log_buf[256];
-			snprintf(log_buf, sizeof(log_buf),
-				"Second-stage hijack patched into %s (%d occurrences)",
-				target_init, patches);
-			kmsg_puts(TAG, log_buf);
-		}
-	} else {
-		kmsg_puts(TAG_WARN, "Target string '/system/bin/init' not found in real init");
-	}
-
-	free(buf);
-	close(fd);
-	return (patches > 0);
-}
-
 int init_wrapper_main(int argc, char **argv) MAIN_EXTERNALLY_VISIBLE;
 int init_wrapper_main(int argc UNUSED_PARAM, char **argv)
 {
@@ -1183,11 +1102,6 @@ int init_wrapper_main(int argc UNUSED_PARAM, char **argv)
 	}
 
 	target_init = resolve_real_init(cmdline);
-
-	/* Prepare second-stage interception before chainloading first-stage init */
-	if (!safe_mode_key && !bypass_cmdline) {
-		setup_second_stage_hijack(target_init);
-	}
 
 	snprintf(handoff_msg, sizeof(handoff_msg), "Detaching early mounts & chainloading '%s'...", target_init);
 	kmsg_puts(TAG, handoff_msg);

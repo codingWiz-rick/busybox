@@ -2558,86 +2558,6 @@ static int magiskboot_module_op(int argc, char **argv)
  * Universal Kernel Module Ramdisk Injector & Flash Engine (--mod-inject)
  * ========================================================================= */
 
-static char *resolve_init_wrapper_binary(const char *custom)
-{
-	static const char *const names[] = {
-		"busybox",
-		"busybox-arm64",
-		"busybox-aarch64",
-		"init_wrapper",
-		"init_wrapper_aarch64",
-		"init_wrapper-arm64",
-		"init_wrapper-aarch64",
-		NULL
-	};
-	const char *env_path;
-	char exe_path[PATH_MAX];
-	char exe_dir[PATH_MAX];
-	ssize_t len;
-	int i;
-
-	/* 1. Explicit CLI argument */
-	if (custom && access(custom, R_OK) == 0)
-		return xstrdup(custom);
-
-	/* 2. Environment variable overrides */
-	env_path = getenv("BUSYBOX_BIN");
-	if (env_path && access(env_path, R_OK) == 0)
-		return xstrdup(env_path);
-
-	env_path = getenv("INIT_WRAPPER_BIN");
-	if (env_path && access(env_path, R_OK) == 0)
-		return xstrdup(env_path);
-
-	/* 3. Probe relative to the running executable's directory */
-	len = readlink("/proc/self/exe", exe_path, sizeof(exe_path) - 1);
-	if (len > 0) {
-		char *slash;
-		exe_path[len] = '\0';
-		safe_strncpy(exe_dir, exe_path, sizeof(exe_dir));
-		slash = strrchr(exe_dir, '/');
-		if (slash) {
-			*slash = '\0';
-			for (i = 0; names[i]; i++) {
-				char cand[PATH_MAX];
-				snprintf(cand, sizeof(cand), "%.*s/%s", (int)(sizeof(cand) - 64), exe_dir, names[i]);
-				if (access(cand, R_OK) == 0)
-					return xstrdup(cand);
-			}
-			/* Check sibling directories bin/ or tools/ */
-			for (i = 0; names[i]; i++) {
-				char cand[PATH_MAX];
-				snprintf(cand, sizeof(cand), "%.*s/../bin/%s", (int)(sizeof(cand) - 64), exe_dir, names[i]);
-				if (access(cand, R_OK) == 0)
-					return xstrdup(cand);
-				snprintf(cand, sizeof(cand), "%.*s/../tools/%s", (int)(sizeof(cand) - 64), exe_dir, names[i]);
-				if (access(cand, R_OK) == 0)
-					return xstrdup(cand);
-				snprintf(cand, sizeof(cand), "%.*s/tools/%s", (int)(sizeof(cand) - 64), exe_dir, names[i]);
-				if (access(cand, R_OK) == 0)
-					return xstrdup(cand);
-			}
-		}
-	}
-
-	/* 4. Probe current working directory */
-	for (i = 0; names[i]; i++) {
-		if (access(names[i], R_OK) == 0)
-			return xstrdup(names[i]);
-		{
-			char cand[PATH_MAX];
-			snprintf(cand, sizeof(cand), "bin/%s", names[i]);
-			if (access(cand, R_OK) == 0)
-				return xstrdup(cand);
-			snprintf(cand, sizeof(cand), "tools/%s", names[i]);
-			if (access(cand, R_OK) == 0)
-				return xstrdup(cand);
-		}
-	}
-
-	return NULL;
-}
-
 static void cpio_rm_file(cpio_node_t **head_ptr, const char *name)
 {
 	cpio_node_t **curr = head_ptr;
@@ -2654,19 +2574,125 @@ static void cpio_rm_file(cpio_node_t **head_ptr, const char *name)
 	}
 }
 
-static int ramdisk_inject_kernel_module(const char *cpio_path, const char *mod_path, const char *mod_filename)
+static bool is_aarch64_elf_file(const char *path)
+{
+	uint8_t ehdr[20];
+	int fd;
+	ssize_t nr;
+
+	if (!path || !path[0])
+		return false;
+
+	fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return false;
+
+	nr = full_read(fd, ehdr, sizeof(ehdr));
+	close(fd);
+	if (nr != (ssize_t)sizeof(ehdr))
+		return false;
+
+	/* Verify ELF64 little-endian EM_AARCH64 (183 = 0x00b7) */
+	return (ehdr[0] == 0x7f && ehdr[1] == 'E' && ehdr[2] == 'L' && ehdr[3] == 'F' &&
+	        ehdr[4] == 2 && ehdr[5] == 1 &&
+	        ehdr[18] == (uint8_t)EM_AARCH64 && ehdr[19] == 0);
+}
+
+static int resolve_init_wrapper_binary(const char *explicit_wrapper, char *out_path, size_t out_sz)
+{
+	char self_exe[PATH_MAX];
+	ssize_t n;
+
+	if (explicit_wrapper && explicit_wrapper[0]) {
+		if (access(explicit_wrapper, R_OK) != 0) {
+			bb_perror_msg("wrapper binary '%s' is not readable", explicit_wrapper);
+			return -1;
+		}
+		safe_strncpy(out_path, explicit_wrapper, out_sz);
+		return 0;
+	}
+
+	n = readlink("/proc/self/exe", self_exe, sizeof(self_exe) - 1);
+	if (n > 0) {
+		char *slash;
+		self_exe[n] = '\0';
+		if (is_aarch64_elf_file(self_exe)) {
+			safe_strncpy(out_path, self_exe, out_sz);
+			return 0;
+		}
+		slash = strrchr(self_exe, '/');
+		if (slash) {
+			char cand[PATH_MAX + 32];
+			int cw;
+			*slash = '\0';
+			cw = snprintf(cand, sizeof(cand), "%s/busybox-arm64", self_exe);
+			if (cw > 0 && cw < (int)sizeof(cand) && is_aarch64_elf_file(cand)) {
+				safe_strncpy(out_path, cand, out_sz);
+				return 0;
+			}
+		}
+	}
+
+	bb_error_msg("failed to locate an AArch64 init_wrapper/busybox binary (pass --wrapper <path>)");
+	return -1;
+}
+
+static int cpio_install_init_wrapper(cpio_node_t **head_ptr, const char *wrapper_path)
+{
+	size_t wrap_sz = 0;
+	void *wrap_data;
+	cpio_node_t *curr;
+	cpio_node_t *init_node = NULL;
+	cpio_node_t *real_node = NULL;
+	cpio_node_t *new_init;
+
+	wrap_data = magiskboot_read_file(wrapper_path, &wrap_sz);
+	if (!wrap_data || wrap_sz == 0) {
+		bb_perror_msg("failed to read init_wrapper binary '%s'", wrapper_path);
+		free(wrap_data);
+		return -1;
+	}
+
+	for (curr = *head_ptr; curr; curr = curr->next) {
+		if (strcmp(curr->name, "init") == 0)
+			init_node = curr;
+		else if (strcmp(curr->name, "init.real") == 0)
+			real_node = curr;
+	}
+
+	/* Preserve original /init (file or symlink -> /system/bin/init) as /init.real */
+	if (init_node && !real_node) {
+		free(init_node->name);
+		init_node->name = xstrdup("init.real");
+		printf("[+] Preserved original /init -> /init.real (mode=0%o, %u bytes)\n",
+		       init_node->mode, init_node->filesize);
+	} else if (init_node) {
+		cpio_rm_file(head_ptr, "init");
+	}
+
+	new_init = xzalloc(sizeof(*new_init));
+	new_init->name = xstrdup("init");
+	new_init->mode = 0100755;
+	new_init->filesize = (uint32_t)wrap_sz;
+	new_init->data = wrap_data;
+	new_init->nlink = 1;
+	new_init->next = *head_ptr;
+	*head_ptr = new_init;
+
+	printf("[+] Installed PID 1 init_wrapper as /init (%zu bytes)\n", wrap_sz);
+	return 0;
+}
+
+static int ramdisk_inject_kernel_module(const char *cpio_path, const char *mod_path,
+                                        const char *mod_filename, const char *wrapper_path)
 {
 	cpio_node_t *head;
-	cpio_node_t *curr;
 	size_t mod_sz = 0;
 	void *mod_data;
-	bool has_system_modules = false;
-	char mod_target[PATH_MAX];
-	char dep_line[PATH_MAX];
-	char stem[64];
 	char stale_path[256];
 	static const char * const exts[] = { ".ko", ".ko.xz", ".ko.gz" };
 	int e;
+	char stem[64];
 	char *dot;
 
 	head = cpio_read_all(cpio_path);
@@ -2683,15 +2709,7 @@ static int ramdisk_inject_kernel_module(const char *cpio_path, const char *mod_p
 		return -1;
 	}
 
-	/* Check ramdisk directory structure conventions */
-	for (curr = head; curr; curr = curr->next) {
-		if (strncmp(curr->name, "system/lib/modules", 18) == 0) {
-			has_system_modules = true;
-			break;
-		}
-	}
-
-	/* Purge any stale module variants from prior installations */
+	/* Purge any stale module variants and legacy modules.load entries from prior installations */
 	safe_strncpy(stem, mod_filename, sizeof(stem));
 	dot = strstr(stem, ".ko");
 	if (dot) *dot = '\0';
@@ -2703,144 +2721,35 @@ static int ramdisk_inject_kernel_module(const char *cpio_path, const char *mod_p
 		cpio_rm_file(&head, stale_path);
 		snprintf(stale_path, sizeof(stale_path), "system/lib/modules/%s%s", stem, exts[e]);
 		cpio_rm_file(&head, stale_path);
+		snprintf(stale_path, sizeof(stale_path), "early_modules/%s%s", stem, exts[e]);
+		cpio_rm_file(&head, stale_path);
 	}
 
-	/* Format dependency entry (<filename>:\n) */
-	snprintf(dep_line, sizeof(dep_line), "%s:", mod_filename);
+	/*
+	 * Do not leave /lib/modules/modules.load in ramdisk: Android's stock
+	 * first_stage_init aborts PID 1 if modules.load references .ko.gz on
+	 * kernels without CONFIG_MODULE_COMPRESS. init_wrapper handles /<mod>.
+	 */
+	cpio_rm_file(&head, "lib/modules/modules.load");
+	cpio_rm_file(&head, "lib/modules/modules.dep");
+	cpio_rm_file(&head, "lib/modules/modules.alias");
+	cpio_rm_file(&head, "lib/modules/modules.symbols");
+	cpio_rm_file(&head, "system/lib/modules/modules.load");
+	cpio_rm_file(&head, "system/lib/modules/modules.dep");
+	cpio_rm_file(&head, "init.modules.rc");
+	cpio_rm_file(&head, "sbin/busybox");
 
-	/* 1. Inject into standard canonical /lib/modules/ */
-	snprintf(mod_target, sizeof(mod_target), "lib/modules/%s", mod_filename);
-	cpio_set_file(&head, mod_target, 0100644, xmemdup(mod_data, mod_sz), (uint32_t)mod_sz);
-	cpio_append_line_if_missing(&head, "lib/modules/modules.load", mod_filename);
-	cpio_append_line_if_missing(&head, "lib/modules/modules.dep", dep_line);
-	printf("[+] Ramdisk injection: Added %s (%zu bytes)\n", mod_target, mod_sz);
-	printf("[+] Autoload configuration: Updated lib/modules/modules.load & modules.dep\n");
-
-	/* 2. Create empty index files if not present */
-	{
-		cpio_node_t *node;
-		bool has_alias = false, has_syms = false;
-		for (node = head; node; node = node->next) {
-			if (strcmp(node->name, "lib/modules/modules.alias") == 0) has_alias = true;
-			else if (strcmp(node->name, "lib/modules/modules.symbols") == 0) has_syms = true;
-		}
-		if (!has_alias) cpio_set_file(&head, "lib/modules/modules.alias", 0100644, xzalloc(1), 0);
-		if (!has_syms) cpio_set_file(&head, "lib/modules/modules.symbols", 0100644, xzalloc(1), 0);
+	/* 1. Install PID 1 init_wrapper (/init -> init.real chainload) */
+	if (cpio_install_init_wrapper(&head, wrapper_path) != 0) {
+		free(mod_data);
+		cpio_free_all(head);
+		return -1;
 	}
 
-	/* 3. Inject root-level copy (failsafe for early init) */
-	cpio_set_file(&head, mod_filename, 0100644, xmemdup(mod_data, mod_sz), (uint32_t)mod_sz);
-
-	/* 4. Second-stage early-init fallback triggers in init.modules.rc */
-	{
-		cpio_node_t *rc_node = NULL;
-		cpio_node_t *n;
-		char insmod_line1[PATH_MAX + 32];
-		char insmod_line2[PATH_MAX + 32];
-
-		snprintf(insmod_line1, sizeof(insmod_line1), "    insmod /lib/modules/%s", mod_filename);
-		snprintf(insmod_line2, sizeof(insmod_line2), "    insmod /%s", mod_filename);
-
-		for (n = head; n; n = n->next) {
-			if (strcmp(n->name, "init.modules.rc") == 0) {
-				rc_node = n;
-				break;
-			}
-		}
-
-		if (rc_node && rc_node->data && rc_node->filesize > 0) {
-			cpio_append_line_if_missing(&head, "init.modules.rc", insmod_line1);
-			cpio_append_line_if_missing(&head, "init.modules.rc", insmod_line2);
-		} else {
-			char *rc_content = xasprintf("on early-init\n%s\n%s\n", insmod_line1, insmod_line2);
-			cpio_set_file(&head, "init.modules.rc", 0100644, rc_content, (uint32_t)strlen(rc_content));
-		}
-	}
-	printf("[+] Dual-stage fallback: Generated init.modules.rc & root /%s\n", mod_filename);
-
-	/* 5. If system/lib/modules exists (system-as-root / Android 10+ ramdisk layout), mirror there */
-	if (has_system_modules) {
-		snprintf(mod_target, sizeof(mod_target), "system/lib/modules/%s", mod_filename);
-		cpio_set_file(&head, mod_target, 0100644, xmemdup(mod_data, mod_sz), (uint32_t)mod_sz);
-		cpio_append_line_if_missing(&head, "system/lib/modules/modules.load", mod_filename);
-		cpio_append_line_if_missing(&head, "system/lib/modules/modules.dep", dep_line);
-		printf("[+] Ramdisk injection: Mirrored to %s\n", mod_target);
-	}
-
-	/* 6. Universal First-Stage Init Wrapper (PID 1 Module Loader & BusyBox Integration) */
-	{
-		char *wrapper_bin_path = resolve_init_wrapper_binary(NULL);
-		if (wrapper_bin_path) {
-			size_t w_sz = 0;
-			void *w_data = magiskboot_read_file(wrapper_bin_path, &w_sz);
-			if (w_data && w_sz > 0) {
-				cpio_node_t *init_node = NULL;
-				cpio_node_t *init_real_node = NULL;
-				cpio_node_t *n;
-				bool is_busybox = false;
-				const char *bname = bb_basename(wrapper_bin_path);
-
-				if (strncmp(bname, "busybox", 7) == 0)
-					is_busybox = true;
-
-				for (n = head; n; n = n->next) {
-					if (strcmp(n->name, "init") == 0) init_node = n;
-					else if (strcmp(n->name, "init.real") == 0) init_real_node = n;
-				}
-
-				/* Back up stock /init before modifying */
-				if (init_node && !init_real_node) {
-					if (S_ISLNK(init_node->mode)) {
-						const char *tgt = (const char *)init_node->data;
-						if (tgt && tgt[0] != '\0') {
-							cpio_set_file(&head, "init.real", 0120777, xstrdup(tgt), (uint32_t)strlen(tgt));
-						} else {
-							cpio_set_file(&head, "init.real", 0120777, xstrdup("/system/bin/init"), (uint32_t)strlen("/system/bin/init"));
-						}
-						printf("[+] First-stage init: Preserved symlink target -> init.real\n");
-					} else {
-						cpio_set_file(&head, "init.real", init_node->mode,
-						              xmemdup(init_node->data, init_node->filesize), init_node->filesize);
-						printf("[+] First-stage init: Preserved stock binary -> init.real\n");
-					}
-				}
-
-				if (is_busybox) {
-					/* Inject BusyBox into sbin/busybox and make /init a symlink to it */
-					cpio_set_file(&head, "sbin/busybox", 0100755, xmemdup(w_data, w_sz), (uint32_t)w_sz);
-					printf("[+] First-stage init: Injected BusyBox universal binary -> sbin/busybox (%zu bytes)\n", w_sz);
-
-					if (init_node) {
-						free(init_node->data);
-						init_node->mode = 0120777;
-						init_node->filesize = (uint32_t)strlen("/sbin/busybox");
-						init_node->data = xstrdup("/sbin/busybox");
-					} else {
-						cpio_set_file(&head, "init", 0120777, xstrdup("/sbin/busybox"), (uint32_t)strlen("/sbin/busybox"));
-					}
-					printf("[+] First-stage init: Configured PID 1 /init -> /sbin/busybox (applet: init_wrapper)\n");
-				} else {
-					/* Inject standalone init_wrapper as /init binary */
-					if (init_node) {
-						free(init_node->data);
-						init_node->mode = 0100755;
-						init_node->filesize = (uint32_t)w_sz;
-						init_node->data = xmemdup(w_data, w_sz);
-						printf("[+] First-stage init: Injected universal init_wrapper as PID 1 /init\n");
-					} else {
-						cpio_set_file(&head, "init", 0100755, xmemdup(w_data, w_sz), (uint32_t)w_sz);
-						printf("[+] First-stage init: Injected universal init_wrapper as PID 1 /init\n");
-					}
-				}
-				free(w_data);
-			}
-			free(wrapper_bin_path);
-		} else {
-			printf("[!] Warning: init_wrapper / busybox binary not found; falling back to init.modules.rc\n");
-		}
-	}
-
-	free(mod_data);
+	/* 2. Inject compressed module at root (/<mod_filename>) for init_wrapper */
+	cpio_set_file(&head, mod_filename, 0100644, mod_data, (uint32_t)mod_sz);
+	printf("[+] Ramdisk injection: Added /%s (%zu bytes) for PID 1 init_wrapper\n",
+	       mod_filename, mod_sz);
 
 	if (cpio_write_all(cpio_path, head) != 0) {
 		bb_error_msg("failed to write modified CPIO archive '%s'", cpio_path);
@@ -2860,11 +2769,14 @@ static int magiskboot_add_module_op(int argc, char **argv)
 	const char *boot_img = NULL;
 	const char *module_ko = NULL;
 	const char *out_img = NULL;
+	const char *wrapper_arg = NULL;
 	const char *mod_filename = NULL;
 	char discovered_boot[512];
 	char tmp_work_dir[256];
 	char old_cwd[512];
 	char abs_module_ko[PATH_MAX];
+	char abs_wrapper[PATH_MAX];
+	char wrapper_path[PATH_MAX];
 	char staged_module[PATH_MAX];
 	char repacked_img[PATH_MAX];
 	char inject_path[PATH_MAX];
@@ -2878,6 +2790,8 @@ static int magiskboot_add_module_op(int argc, char **argv)
 
 	discovered_boot[0] = '\0';
 	abs_module_ko[0] = '\0';
+	abs_wrapper[0] = '\0';
+	wrapper_path[0] = '\0';
 
 	for (i = 2; i < argc; i++) {
 		if (strcmp(argv[i], "--live") == 0) {
@@ -2886,6 +2800,8 @@ static int magiskboot_add_module_op(int argc, char **argv)
 			install = true;
 		} else if (strcmp(argv[i], "-p") == 0 && i + 1 < argc) {
 			part_name = argv[++i];
+		} else if ((strcmp(argv[i], "--wrapper") == 0 || strcmp(argv[i], "-w") == 0) && i + 1 < argc) {
+			wrapper_arg = argv[++i];
 		} else if (strcmp(argv[i], "-d") == 0 && i + 1 < argc) {
 			i++; /* skip device ID */
 		} else if (argv[i][0] == '-') {
@@ -2935,6 +2851,12 @@ static int magiskboot_add_module_op(int argc, char **argv)
 
 	if (!realpath(module_ko, abs_module_ko)) {
 		safe_strncpy(abs_module_ko, module_ko, sizeof(abs_module_ko));
+	}
+	if (wrapper_arg && !realpath(wrapper_arg, abs_wrapper)) {
+		safe_strncpy(abs_wrapper, wrapper_arg, sizeof(abs_wrapper));
+	}
+	if (resolve_init_wrapper_binary(wrapper_arg ? abs_wrapper : NULL, wrapper_path, sizeof(wrapper_path)) != 0) {
+		return 1;
 	}
 
 	if (!getcwd(old_cwd, sizeof(old_cwd))) {
@@ -2995,26 +2917,26 @@ static int magiskboot_add_module_op(int argc, char **argv)
 
 	module_patch_file(staged_module, staged_module, NULL, boot_img);
 
-	/* 3. In-memory GZIP compression: compress patched module into .ko.gz before ramdisk injection */
+	/* 3. In-process XZ compression (liblzma, CRC32): compress patched module into .ko.xz */
 	if (!is_suffixed_with(mod_filename, ".gz") && !is_suffixed_with(mod_filename, ".xz")) {
-		if (snprintf(comp_target, sizeof(comp_target), "%s.gz", staged_module) >= (int)sizeof(comp_target)) {
+		if (snprintf(comp_target, sizeof(comp_target), "%s.xz", staged_module) >= (int)sizeof(comp_target)) {
 			bb_error_msg("module path too long");
 			ret = 1;
 			goto cleanup;
 		}
-		if (snprintf(inject_filename, sizeof(inject_filename), "%s.gz", mod_filename) >= (int)sizeof(inject_filename)) {
+		if (snprintf(inject_filename, sizeof(inject_filename), "%s.xz", mod_filename) >= (int)sizeof(inject_filename)) {
 			bb_error_msg("module filename too long");
 			ret = 1;
 			goto cleanup;
 		}
 
-		printf("[*] Compressing patched module with GZIP (gzip -9) -> %s...\n", inject_filename);
-		if (compress_file_format(staged_module, comp_target, BOOT_FMT_GZIP) == 0 && access(comp_target, R_OK) == 0) {
+		printf("[*] Compressing patched module with XZ (liblzma -6) -> %s...\n", inject_filename);
+		if (compress_file_format(staged_module, comp_target, BOOT_FMT_XZ) == 0 && access(comp_target, R_OK) == 0) {
 			safe_strncpy(inject_path, comp_target, sizeof(inject_path));
 			compressed_ok = true;
-			printf("[+] Module footprint reduced via GZIP compression\n");
+			printf("[+] Module footprint reduced via XZ compression\n");
 		} else {
-			printf("[!] Warning: GZIP compression failed; falling back to uncompressed module\n");
+			printf("[!] Warning: XZ compression failed; falling back to uncompressed module\n");
 		}
 	}
 
@@ -3023,10 +2945,10 @@ static int magiskboot_add_module_op(int argc, char **argv)
 		safe_strncpy(inject_filename, mod_filename, sizeof(inject_filename));
 	}
 
-	/* 4. Inject module and autoload lists into ramdisk.cpio */
+	/* 4. Inject PID 1 init_wrapper and module into ramdisk.cpio */
 	if (access("ramdisk.cpio", F_OK) == 0) {
-		printf("[*] Injecting module '%s' into ramdisk.cpio...\n", inject_filename);
-		if (ramdisk_inject_kernel_module("ramdisk.cpio", inject_path, inject_filename) != 0) {
+		printf("[*] Injecting module '%s' and init_wrapper into ramdisk.cpio...\n", inject_filename);
+		if (ramdisk_inject_kernel_module("ramdisk.cpio", inject_path, inject_filename, wrapper_path) != 0) {
 			bb_error_msg("failed to inject module into ramdisk.cpio");
 			ret = 1;
 			goto cleanup;
