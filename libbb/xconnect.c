@@ -387,7 +387,7 @@ int FAST_FUNC create_and_bind_dgram_or_die(const char *bindaddr, int port)
 }
 
 
-#if ENABLE_IFPLUGD || ENABLE_FEATURE_MDEV_DAEMON || ENABLE_UEVENT
+#if ENABLE_IFPLUGD || ENABLE_FEATURE_MDEV_DAEMON || ENABLE_UEVENT || ENABLE_NETLINK
 int FAST_FUNC create_and_bind_to_netlink(int proto, int grp, unsigned rcvbuf)
 {
 	struct sockaddr_nl sa;
