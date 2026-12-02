@@ -752,12 +752,17 @@ static void cleanup_stage(const struct nspawn_cfg *cfg)
 	rmdir(cfg->stage_dir);
 out_cg:
 	if (cfg->cg_dir[0]) {
-		int fd = open("/sys/fs/cgroup/cgroup.procs", O_WRONLY | O_CLOEXEC);
-		if (fd >= 0) {
-			char pbuf[32];
-			int n = snprintf(pbuf, sizeof(pbuf), "%d\n", (int)getpid());
-			write(fd, pbuf, (size_t)n);
-			close(fd);
+		char cg_root[PATH_MAX];
+		if (bb_find_cgroup2_root(cg_root, sizeof(cg_root)) == 0) {
+			char *root_procs = xasprintf("%s/cgroup.procs", cg_root);
+			int fd = open(root_procs, O_WRONLY | O_CLOEXEC);
+			if (fd >= 0) {
+				char pbuf[32];
+				int n = snprintf(pbuf, sizeof(pbuf), "%d\n", (int)getpid());
+				write(fd, pbuf, (size_t)n);
+				close(fd);
+			}
+			free(root_procs);
 		}
 		rmdir(cfg->cg_dir);
 	}
@@ -910,13 +915,26 @@ static int enter_container(const struct nspawn_cfg *cfg)
 
 static void setup_container_cgroup(struct nspawn_cfg *cfg)
 {
+	char cg_root[PATH_MAX];
+	char *root_procs;
 	char *procs_path;
 	char pid_str[32];
 	int fd;
 
-	if (access("/sys/fs/cgroup/cgroup.procs", W_OK) != 0)
+	if (bb_find_cgroup2_root(cg_root, sizeof(cg_root)) < 0)
 		return;
-	snprintf(cfg->cg_dir, sizeof(cfg->cg_dir), "/sys/fs/cgroup/nspawn_%d", (int)getpid());
+	root_procs = xasprintf("%s/cgroup.procs", cg_root);
+	if (access(root_procs, W_OK) != 0) {
+		free(root_procs);
+		return;
+	}
+	free(root_procs);
+
+	if (snprintf(cfg->cg_dir, sizeof(cfg->cg_dir), "%s/nspawn_%d",
+		     cg_root, (int)getpid()) >= (int)sizeof(cfg->cg_dir)) {
+		cfg->cg_dir[0] = '\0';
+		return;
+	}
 	if (mkdir(cfg->cg_dir, 0755) < 0 && errno != EEXIST) {
 		cfg->cg_dir[0] = '\0';
 		return;
@@ -1051,6 +1069,13 @@ int nspawn_main(int argc, char **argv)
 
 	if (!realpath(cfg.dir, cfg.rootfs))
 		bb_perror_msg_and_die("realpath(%s)", cfg.dir);
+
+	if (cfg.machine && *cfg.machine && strcmp(cfg.machine, "auto") != 0 && !cfg.ephemeral) {
+		pid_t running_pid = bb_resolve_container_pid(cfg.machine, NULL);
+		if (running_pid > 1)
+			bb_error_msg_and_die("container '%s' is already running (pid %d)",
+					     cfg.machine, (int)running_pid);
+	}
 
 	if (cfg.ephemeral) {
 		char lower[PATH_MAX];

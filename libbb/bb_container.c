@@ -111,6 +111,59 @@ static bool pid_is_alive(pid_t pid)
 	return pid > 1 && (kill(pid, 0) == 0 || errno == EPERM);
 }
 
+static bool ns_link_differs(pid_t a, pid_t b, const char *ns_name)
+{
+	char pa[64], pb[64], la[128], lb[128];
+	ssize_t sa, sb;
+
+	snprintf(pa, sizeof(pa), "/proc/%d/ns/%s", (int)a, ns_name);
+	snprintf(pb, sizeof(pb), "/proc/%d/ns/%s", (int)b, ns_name);
+	sa = readlink(pa, la, sizeof(la) - 1);
+	sb = readlink(pb, lb, sizeof(lb) - 1);
+	if (sa <= 0 || sb <= 0)
+		return false;
+	la[sa] = '\0';
+	lb[sb] = '\0';
+	return strcmp(la, lb) != 0;
+}
+
+static bool inspect_nspawn_cmdline(pid_t pid, char *name_out, size_t ncap,
+				   char *dir_out, size_t dcap);
+
+/* Locate mounted kernel cgroup2 root (fast path /sys/fs/cgroup, fallback /proc/mounts). */
+int FAST_FUNC bb_find_cgroup2_root(char *out, size_t cap)
+{
+	FILE *fp;
+	char line[1024];
+
+	if (!out || cap < 2)
+		return -1;
+
+	if (access("/sys/fs/cgroup/cgroup.procs", R_OK) == 0) {
+		snprintf(out, cap, "/sys/fs/cgroup");
+		return 0;
+	}
+
+	fp = fopen("/proc/mounts", "r");
+	if (!fp)
+		return -1;
+	while (fgets(line, sizeof(line), fp) != NULL) {
+		char dev[128], mnt[PATH_MAX], fstype[64];
+		if (sscanf(line, "%127s %4095s %63s", dev, mnt, fstype) == 3 &&
+		    strcmp(fstype, "cgroup2") == 0) {
+			char probe[PATH_MAX + 32];
+			snprintf(probe, sizeof(probe), "%s/cgroup.procs", mnt);
+			if (access(probe, R_OK) == 0) {
+				snprintf(out, cap, "%s", mnt);
+				fclose(fp);
+				return 0;
+			}
+		}
+	}
+	fclose(fp);
+	return -1;
+}
+
 static bool parse_state_file(const char *path, pid_t *cpid_out, pid_t *sup_out,
 			     char *rootfs_out, size_t rcap)
 {
@@ -148,6 +201,11 @@ static bool parse_state_file(const char *path, pid_t *cpid_out, pid_t *sup_out,
 		rootfs_out[rlen] = '\0';
 	}
 	if (!pid_is_alive((pid_t)cpid))
+		return false;
+	/* Reject stale PID files recycled onto unrelated host daemons after crash/reboot */
+	if (sup > 1 && (!pid_is_alive((pid_t)sup) || !inspect_nspawn_cmdline((pid_t)sup, NULL, 0, NULL, 0)))
+		return false;
+	if (!ns_link_differs(1, (pid_t)cpid, "pid") && !ns_link_differs(1, (pid_t)cpid, "mnt"))
 		return false;
 
 	*cpid_out = (pid_t)cpid;
@@ -289,78 +347,196 @@ char * FAST_FUNC bb_read_proc_env_var(pid_t pid, const char *key)
 	return NULL;
 }
 
-static bool ns_link_differs(pid_t a, pid_t b, const char *ns_name)
-{
-	char pa[64], pb[64], la[128], lb[128];
-	ssize_t sa, sb;
+/* Read NUL-delimited environment value from /proc/<pid>/environ dynamically */
 
-	snprintf(pa, sizeof(pa), "/proc/%d/ns/%s", (int)a, ns_name);
-	snprintf(pb, sizeof(pb), "/proc/%d/ns/%s", (int)b, ns_name);
-	sa = readlink(pa, la, sizeof(la) - 1);
-	sb = readlink(pb, lb, sizeof(lb) - 1);
-	if (sa <= 0 || sb <= 0)
-		return false;
-	la[sa] = '\0';
-	lb[sb] = '\0';
-	return strcmp(la, lb) != 0;
+struct container_entry {
+	char name[128];
+	pid_t pid;
+	pid_t sup;
+	char rootfs[PATH_MAX];
+};
+
+static pid_t read_cgroup_first_pid(const char *procs_path, pid_t skip_pid)
+{
+	FILE *fp = fopen(procs_path, "r");
+	char line[64];
+
+	if (!fp)
+		return -1;
+	while (fgets(line, sizeof(line), fp) != NULL) {
+		long v = strtol(line, NULL, 10);
+		if (v > 1 && (pid_t)v != skip_pid && pid_is_alive((pid_t)v)) {
+			fclose(fp);
+			return (pid_t)v;
+		}
+	}
+	fclose(fp);
+	return -1;
 }
 
-static bool read_container_hostname(pid_t pid, char *out, size_t cap)
+static bool cgroup_is_populated(const char *cg_dir)
 {
-	char path[64], buf[256];
+	char path[PATH_MAX];
+	char buf[128];
 	int fd;
 	ssize_t n;
-	size_t len;
 
-	snprintf(path, sizeof(path), "/proc/%d/root/etc/hostname", (int)pid);
+	snprintf(path, sizeof(path), "%s/cgroup.events", cg_dir);
 	fd = open(path, O_RDONLY | O_CLOEXEC);
-	if (fd < 0)
-		return false;
-	n = read(fd, buf, sizeof(buf) - 1);
-	close(fd);
-	if (n <= 0)
-		return false;
-	buf[n] = '\0';
-	len = strcspn(buf, " \t\r\n");
-	if (len == 0 || len >= cap)
-		return false;
-	memcpy(out, buf, len);
-	out[len] = '\0';
-	return bb_is_valid_machine_name(out);
+	if (fd >= 0) {
+		n = read(fd, buf, sizeof(buf) - 1);
+		close(fd);
+		if (n > 0) {
+			buf[n] = '\0';
+			return strstr(buf, "populated 1") != NULL;
+		}
+	}
+
+	snprintf(path, sizeof(path), "%s/cgroup.procs", cg_dir);
+	return read_cgroup_first_pid(path, 0) > 1;
 }
 
 /*
- * Check if pid is an isolated container leader (pid + mnt namespaces differ from
- * host PID 1, and its parent is still in PID 1's pid namespace).
+ * Resolve container init PID directly from kernel cgroup2 files:
+ *   1) <cg_dir>/init.scope/cgroup.procs (systemd PID 1)
+ *   2) <cg_dir>/cgroup.procs (non-systemd payload child)
+ *   3) 1-level child subcgroups of <cg_dir>
  */
-static bool inspect_isolated_container_pid(pid_t pid, char *name_out, size_t ncap)
+static pid_t resolve_cgroup_leader_pid(const char *cg_dir, pid_t sup_pid)
 {
-	char stat_path[64], buf[512];
-	char *rparen;
-	int fd, ppid = 0;
-	ssize_t n;
+	char sub_path[PATH_MAX];
+	pid_t cpid;
+	DIR *d;
+	struct dirent *de;
 
-	if (pid <= 1 || !ns_link_differs(1, pid, "pid") || !ns_link_differs(1, pid, "mnt"))
+	snprintf(sub_path, sizeof(sub_path), "%s/init.scope/cgroup.procs", cg_dir);
+	cpid = read_cgroup_first_pid(sub_path, sup_pid);
+	if (cpid > 1)
+		return cpid;
+
+	snprintf(sub_path, sizeof(sub_path), "%s/cgroup.procs", cg_dir);
+	cpid = read_cgroup_first_pid(sub_path, sup_pid);
+	if (cpid > 1)
+		return cpid;
+
+	d = opendir(cg_dir);
+	if (!d)
+		return -1;
+	while ((de = readdir(d)) != NULL) {
+		if (de->d_name[0] == '.' || strcmp(de->d_name, "init.scope") == 0)
+			continue;
+		snprintf(sub_path, sizeof(sub_path), "%s/%s/cgroup.procs", cg_dir, de->d_name);
+		cpid = read_cgroup_first_pid(sub_path, sup_pid);
+		if (cpid > 1) {
+			closedir(d);
+			return cpid;
+		}
+	}
+	closedir(d);
+	return -1;
+}
+
+static void add_unique_entry(struct container_entry *entries, int *count, int max_entries,
+			     const char *name, pid_t cpid, pid_t sup, const char *rootfs)
+{
+	int i;
+
+	if (*count >= max_entries || cpid <= 1)
+		return;
+	for (i = 0; i < *count; i++) {
+		if (entries[i].pid == cpid || (sup > 1 && entries[i].sup == sup))
+			return;
+	}
+	snprintf(entries[*count].name, sizeof(entries[*count].name), "%s", name);
+	entries[*count].pid = cpid;
+	entries[*count].sup = sup;
+	snprintf(entries[*count].rootfs, sizeof(entries[*count].rootfs), "%s",
+		 (rootfs && *rootfs) ? rootfs : "-");
+	(*count)++;
+}
+
+static bool inspect_nspawn_cgroup_dir(const char *cg_root, const char *dname,
+				      struct container_entry *out)
+{
+	char cg_dir[PATH_MAX];
+	char *end = NULL;
+	long sup_l;
+	pid_t sup_pid, cpid;
+
+	if (strncmp(dname, "nspawn_", 7) != 0 || !isdigit((unsigned char)dname[7]))
+		return false;
+	sup_l = strtol(dname + 7, &end, 10);
+	if (!end || *end != '\0' || sup_l <= 1)
+		return false;
+	sup_pid = (pid_t)sup_l;
+
+	snprintf(cg_dir, sizeof(cg_dir), "%s/%s", cg_root, dname);
+	if (!cgroup_is_populated(cg_dir))
+		return false;
+	if (!pid_is_alive(sup_pid) ||
+	    !inspect_nspawn_cmdline(sup_pid, out->name, sizeof(out->name),
+				    out->rootfs, sizeof(out->rootfs)))
 		return false;
 
-	snprintf(stat_path, sizeof(stat_path), "/proc/%d/stat", (int)pid);
-	fd = open(stat_path, O_RDONLY | O_CLOEXEC);
-	if (fd < 0)
-		return false;
-	n = read(fd, buf, sizeof(buf) - 1);
-	close(fd);
-	if (n <= 0)
-		return false;
-	buf[n] = '\0';
-	rparen = strrchr(buf, ')');
-	if (!rparen || sscanf(rparen + 2, "%*c %d", &ppid) != 1 || ppid <= 0)
-		return false;
-	if (ns_link_differs(1, (pid_t)ppid, "pid"))
+	cpid = resolve_cgroup_leader_pid(cg_dir, sup_pid);
+	if (cpid <= 1)
 		return false;
 
-	if (read_container_hostname(pid, name_out, ncap))
-		return true;
-	snprintf(name_out, ncap, "pid-%d", (int)pid);
+	out->pid = cpid;
+	out->sup = sup_pid;
+	return true;
+}
+
+/* Discover active containers directly from kernel cgroup2 without walking /proc. */
+static bool collect_containers_from_cgroups(struct container_entry *entries, int *count,
+					    int max_entries)
+{
+	char cg_root[PATH_MAX];
+	char slice_dir[PATH_MAX];
+	DIR *d;
+	struct dirent *de;
+
+	if (bb_find_cgroup2_root(cg_root, sizeof(cg_root)) < 0)
+		return false;
+
+	d = opendir(cg_root);
+	if (d) {
+		while ((de = readdir(d)) != NULL && *count < max_entries) {
+			struct container_entry e;
+			if (inspect_nspawn_cgroup_dir(cg_root, de->d_name, &e))
+				add_unique_entry(entries, count, max_entries,
+						 e.name, e.pid, e.sup, e.rootfs);
+		}
+		closedir(d);
+	}
+
+	/* Also inspect systemd-machined / systemd-nspawn cgroups under machine.slice if present */
+	snprintf(slice_dir, sizeof(slice_dir), "%s/machine.slice", cg_root);
+	d = opendir(slice_dir);
+	if (d) {
+		while ((de = readdir(d)) != NULL && *count < max_entries) {
+			size_t len = strlen(de->d_name);
+			char cg_dir[PATH_MAX];
+			char mname[128];
+			pid_t cpid;
+
+			if (len <= 6 || strcmp(de->d_name + len - 6, ".scope") != 0)
+				continue;
+			snprintf(cg_dir, sizeof(cg_dir), "%s/%s", slice_dir, de->d_name);
+			if (!cgroup_is_populated(cg_dir))
+				continue;
+			cpid = resolve_cgroup_leader_pid(cg_dir, 0);
+			if (cpid <= 1 || (!ns_link_differs(1, cpid, "pid") && !ns_link_differs(1, cpid, "mnt")))
+				continue;
+			snprintf(mname, sizeof(mname), "%.*s", (int)(len - 6), de->d_name);
+			if (strncmp(mname, "machine-", 8) == 0)
+				memmove(mname, mname + 8, strlen(mname + 8) + 1);
+			if (bb_is_valid_machine_name(mname))
+				add_unique_entry(entries, count, max_entries, mname, cpid, 0, "-");
+		}
+		closedir(d);
+	}
+
 	return true;
 }
 
@@ -392,30 +568,16 @@ static pid_t find_machine_from_proc(const char *target, pid_t *sup_out)
 				break;
 			}
 		}
-
-		if (inspect_isolated_container_pid(pid, mname, sizeof(mname)) &&
-		    strcmp(mname, target) == 0) {
-			found = pid;
-			if (sup_out)
-				*sup_out = 0;
-			break;
-		}
 	}
 	closedir(d);
 	return found;
 }
 
-struct container_entry {
-	char name[128];
-	pid_t pid;
-	pid_t sup;
-	char rootfs[PATH_MAX];
-};
-
 static int collect_running_containers(struct container_entry *entries, int max_entries)
 {
 	char state_dir[128];
 	int count = 0;
+	bool has_cg2;
 	DIR *d;
 
 	if (bb_container_state_dir(state_dir, sizeof(state_dir), 0) == 0) {
@@ -425,73 +587,48 @@ static int collect_running_containers(struct container_entry *entries, int max_e
 			while ((de = readdir(d)) != NULL && count < max_entries) {
 				size_t len = strlen(de->d_name);
 				char *pfile;
-				struct container_entry *e = &entries[count];
+				char mname[128], rdir[PATH_MAX];
+				pid_t cpid = -1, sup = 0;
 
 				if (len <= 4 || strcmp(de->d_name + len - 4, ".pid") != 0)
 					continue;
-				if (len - 4 >= sizeof(e->name))
+				if (len - 4 >= sizeof(mname))
 					continue;
-				memcpy(e->name, de->d_name, len - 4);
-				e->name[len - 4] = '\0';
+				memcpy(mname, de->d_name, len - 4);
+				mname[len - 4] = '\0';
 				pfile = xasprintf("%s/%s", state_dir, de->d_name);
-				if (parse_state_file(pfile, &e->pid, &e->sup, e->rootfs, sizeof(e->rootfs)))
-					count++;
+				if (parse_state_file(pfile, &cpid, &sup, rdir, sizeof(rdir)))
+					add_unique_entry(entries, &count, max_entries, mname, cpid, sup, rdir);
+				else
+					unlink(pfile);
 				free(pfile);
 			}
 			closedir(d);
 		}
 	}
 
-	d = opendir("/proc");
-	if (d) {
-		struct dirent *de;
-		while ((de = readdir(d)) != NULL && count < max_entries) {
-			char mname[128], rdir[PATH_MAX];
-			pid_t pid, cpid;
-			int i;
-			bool seen = false;
+	has_cg2 = collect_containers_from_cgroups(entries, &count, max_entries);
 
-			if (!isdigit((unsigned char)de->d_name[0]))
-				continue;
-			pid = (pid_t)atoi(de->d_name);
+	/* Fall back to scanning /proc for nspawn supervisors only when cgroup2 is unavailable */
+	if (!has_cg2 && count == 0) {
+		d = opendir("/proc");
+		if (d) {
+			struct dirent *de;
+			while ((de = readdir(d)) != NULL && count < max_entries) {
+				char mname[128], rdir[PATH_MAX];
+				pid_t pid, cpid;
 
-			if (inspect_nspawn_cmdline(pid, mname, sizeof(mname), rdir, sizeof(rdir))) {
-				cpid = find_first_child_pid(pid);
-				if (!pid_is_alive(cpid))
+				if (!isdigit((unsigned char)de->d_name[0]))
 					continue;
-				for (i = 0; i < count; i++) {
-					if (entries[i].sup == pid || entries[i].pid == cpid) {
-						seen = true;
-						break;
-					}
-				}
-				if (!seen) {
-					struct container_entry *e = &entries[count++];
-					snprintf(e->name, sizeof(e->name), "%s", mname);
-					e->pid = cpid;
-					e->sup = pid;
-					snprintf(e->rootfs, sizeof(e->rootfs), "%s", rdir);
-				}
-				continue;
-			}
-
-			if (inspect_isolated_container_pid(pid, mname, sizeof(mname))) {
-				for (i = 0; i < count; i++) {
-					if (entries[i].pid == pid) {
-						seen = true;
-						break;
-					}
-				}
-				if (!seen) {
-					struct container_entry *e = &entries[count++];
-					snprintf(e->name, sizeof(e->name), "%s", mname);
-					e->pid = pid;
-					e->sup = 0;
-					snprintf(e->rootfs, sizeof(e->rootfs), "/proc/%d/root", (int)pid);
+				pid = (pid_t)atoi(de->d_name);
+				if (inspect_nspawn_cmdline(pid, mname, sizeof(mname), rdir, sizeof(rdir))) {
+					cpid = find_first_child_pid(pid);
+					if (pid_is_alive(cpid))
+						add_unique_entry(entries, &count, max_entries, mname, cpid, pid, rdir);
 				}
 			}
+			closedir(d);
 		}
-		closedir(d);
 	}
 
 	return count;
@@ -500,11 +637,12 @@ static int collect_running_containers(struct container_entry *entries, int max_e
 pid_t FAST_FUNC bb_resolve_container_pid(const char *machine, pid_t *sup_out)
 {
 	char state_dir[128];
+	struct container_entry list[32];
+	int n = 0, i;
 	pid_t cpid = -1, sup = 0;
 
 	if (!machine || !*machine || strcmp(machine, "auto") == 0) {
-		struct container_entry list[32];
-		int n = collect_running_containers(list, (int)ARRAY_SIZE(list));
+		n = collect_running_containers(list, (int)ARRAY_SIZE(list));
 		if (n == 0)
 			bb_simple_error_msg_and_die("no running containers found");
 		if (n > 1)
@@ -527,6 +665,20 @@ pid_t FAST_FUNC bb_resolve_container_pid(const char *machine, pid_t *sup_out)
 		}
 		unlink(pfile);
 		free(pfile);
+	}
+
+	if (collect_containers_from_cgroups(list, &n, (int)ARRAY_SIZE(list))) {
+		for (i = 0; i < n; i++) {
+			char cg_name[32];
+			snprintf(cg_name, sizeof(cg_name), "nspawn_%d", (int)list[i].sup);
+			if (strcmp(list[i].name, machine) == 0 ||
+			    (list[i].sup > 1 && strcmp(cg_name, machine) == 0)) {
+				if (sup_out)
+					*sup_out = list[i].sup;
+				return list[i].pid;
+			}
+		}
+		return -1;
 	}
 
 	return find_machine_from_proc(machine, sup_out);

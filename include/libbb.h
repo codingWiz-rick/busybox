@@ -1872,6 +1872,7 @@ void exec_prog_or_SHELL(char **argv) NORETURN FAST_FUNC;
 const char *get_shell_name(void) FAST_FUNC;
 
 bool bb_is_valid_machine_name(const char *name) FAST_FUNC;
+int bb_find_cgroup2_root(char *out, size_t cap) FAST_FUNC;
 int bb_container_state_dir(char *out, size_t cap, int create) FAST_FUNC;
 char *bb_read_proc_env_var(pid_t pid, const char *key) FAST_FUNC;
 pid_t bb_resolve_container_pid(const char *machine, pid_t *sup_out) FAST_FUNC;
