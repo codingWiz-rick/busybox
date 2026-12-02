@@ -59,6 +59,12 @@
 #ifndef MAX_LINKS
 # define MAX_LINKS 32
 #endif
+#ifndef IFF_UP
+# define IFF_UP 0x1
+#endif
+#ifndef IFF_LOWER_UP
+# define IFF_LOWER_UP 0x10000
+#endif
 
 struct nl_proto_entry {
 	const char *name;
@@ -422,6 +428,90 @@ static void handle_uevent_msg(char *buf, ssize_t len, const char *proto_name, ch
 	}
 }
 
+static void format_rtnetlink_detail(const struct nlmsghdr *nlh, char *out, size_t out_sz)
+{
+	const struct rtattr *rta;
+	int rta_len;
+
+	out[0] = '\0';
+	if (nlh->nlmsg_type == RTM_NEWLINK || nlh->nlmsg_type == RTM_DELLINK) {
+		const struct ifinfomsg *ifi;
+		const char *ifname = NULL;
+		const char *conn;
+
+		if (nlh->nlmsg_len < NLMSG_LENGTH(sizeof(*ifi)))
+			return;
+		ifi = (const struct ifinfomsg *)NLMSG_DATA(nlh);
+		rta = IFLA_RTA(ifi);
+		rta_len = (int)IFLA_PAYLOAD(nlh);
+		for (; RTA_OK(rta, rta_len); rta = RTA_NEXT(rta, rta_len)) {
+			if (rta->rta_type == IFLA_IFNAME && RTA_PAYLOAD(rta) > 0) {
+				ifname = (const char *)RTA_DATA(rta);
+				break;
+			}
+		}
+		if (ifi->ifi_flags & IFF_LOWER_UP)
+			conn = "UP,LOWER_UP";
+		else if (ifi->ifi_flags & IFF_UP)
+			conn = "UP,NO_CARRIER";
+		else
+			conn = "DOWN";
+		snprintf(out, out_sz, "dev=%s idx=%d state=%s flags=0x%x",
+			 ifname ? ifname : "?", ifi->ifi_index, conn, ifi->ifi_flags);
+	} else if (nlh->nlmsg_type == RTM_NEWADDR || nlh->nlmsg_type == RTM_DELADDR) {
+		const struct ifaddrmsg *ifa;
+		const void *addr_ptr = NULL;
+		const char *label = NULL;
+		char addr_str[INET6_ADDRSTRLEN] = "?";
+		const char *fam;
+
+		if (nlh->nlmsg_len < NLMSG_LENGTH(sizeof(*ifa)))
+			return;
+		ifa = (const struct ifaddrmsg *)NLMSG_DATA(nlh);
+		rta = IFA_RTA(ifa);
+		rta_len = (int)IFA_PAYLOAD(nlh);
+		for (; RTA_OK(rta, rta_len); rta = RTA_NEXT(rta, rta_len)) {
+			if (rta->rta_type == IFA_LOCAL)
+				addr_ptr = RTA_DATA(rta);
+			else if (rta->rta_type == IFA_ADDRESS && !addr_ptr)
+				addr_ptr = RTA_DATA(rta);
+			else if (rta->rta_type == IFA_LABEL && RTA_PAYLOAD(rta) > 0)
+				label = (const char *)RTA_DATA(rta);
+		}
+		if (addr_ptr)
+			inet_ntop(ifa->ifa_family, addr_ptr, addr_str, sizeof(addr_str));
+		fam = (ifa->ifa_family == AF_INET) ? "inet" :
+		      (ifa->ifa_family == AF_INET6) ? "inet6" : "other";
+		snprintf(out, out_sz, "fam=%s idx=%u dev=%s addr=%s/%u",
+			 fam, ifa->ifa_index, label ? label : "?",
+			 addr_str, ifa->ifa_prefixlen);
+	} else if (nlh->nlmsg_type == RTM_NEWROUTE || nlh->nlmsg_type == RTM_DELROUTE) {
+		const struct rtmsg *rtm;
+		const void *dst_ptr = NULL;
+		uint32_t oif = 0;
+		char dst_str[INET6_ADDRSTRLEN] = "default";
+		const char *fam;
+
+		if (nlh->nlmsg_len < NLMSG_LENGTH(sizeof(*rtm)))
+			return;
+		rtm = (const struct rtmsg *)NLMSG_DATA(nlh);
+		rta = RTM_RTA(rtm);
+		rta_len = (int)RTM_PAYLOAD(nlh);
+		for (; RTA_OK(rta, rta_len); rta = RTA_NEXT(rta, rta_len)) {
+			if (rta->rta_type == RTA_DST)
+				dst_ptr = RTA_DATA(rta);
+			else if (rta->rta_type == RTA_OIF && RTA_PAYLOAD(rta) >= sizeof(uint32_t))
+				memcpy(&oif, RTA_DATA(rta), sizeof(uint32_t));
+		}
+		if (dst_ptr)
+			inet_ntop(rtm->rtm_family, dst_ptr, dst_str, sizeof(dst_str));
+		fam = (rtm->rtm_family == AF_INET) ? "inet" :
+		      (rtm->rtm_family == AF_INET6) ? "inet6" : "other";
+		snprintf(out, out_sz, "fam=%s dst=%s/%u oif=%u",
+			 fam, dst_str, rtm->rtm_dst_len, oif);
+	}
+}
+
 static void handle_nlmsghdr_msg(char *buf, ssize_t len, int proto,
 				const char *proto_name, int show_hex,
 				char **prog_argv, unsigned long *count,
@@ -432,12 +522,18 @@ static void handle_nlmsghdr_msg(char *buf, ssize_t len, int proto,
 
 	while (NLMSG_OK(nlh, rem)) {
 		char type_buf[16];
+		char detail[160];
 		const char *tname = nl_msg_type_str(proto, nlh->nlmsg_type, type_buf, sizeof(type_buf));
 
+		detail[0] = '\0';
+		if (proto == NETLINK_ROUTE)
+			format_rtnetlink_detail(nlh, detail, sizeof(detail));
+
 		if (!prog_argv[0]) {
-			printf("proto=%s type=%s len=%u flags=0x%x seq=%u pid=%u\n",
+			printf("proto=%s type=%s len=%u flags=0x%x seq=%u pid=%u%s%s\n",
 			       proto_name, tname, nlh->nlmsg_len,
-			       nlh->nlmsg_flags, nlh->nlmsg_seq, nlh->nlmsg_pid);
+			       nlh->nlmsg_flags, nlh->nlmsg_seq, nlh->nlmsg_pid,
+			       detail[0] ? " " : "", detail);
 			if (show_hex && nlh->nlmsg_len > NLMSG_HDRLEN)
 				dump_hex_line((const unsigned char *)NLMSG_DATA(nlh),
 					      nlh->nlmsg_len - NLMSG_HDRLEN);
@@ -449,6 +545,7 @@ static void handle_nlmsghdr_msg(char *buf, ssize_t len, int proto,
 			char env_seq[24];
 			char env_pid[24];
 			char env_len[24];
+			char env_detail[192];
 
 			snprintf(env_proto, sizeof(env_proto), "NL_PROTO=%s", proto_name);
 			snprintf(env_type,  sizeof(env_type),  "NL_TYPE=%s",  tname);
@@ -456,6 +553,7 @@ static void handle_nlmsghdr_msg(char *buf, ssize_t len, int proto,
 			snprintf(env_seq,   sizeof(env_seq),   "NL_SEQ=%u",   nlh->nlmsg_seq);
 			snprintf(env_pid,   sizeof(env_pid),   "NL_PID=%u",   nlh->nlmsg_pid);
 			snprintf(env_len,   sizeof(env_len),   "NL_LEN=%u",   nlh->nlmsg_len);
+			snprintf(env_detail, sizeof(env_detail), "NL_DETAIL=%s", detail);
 
 			putenv(env_proto);
 			putenv(env_type);
@@ -463,6 +561,7 @@ static void handle_nlmsghdr_msg(char *buf, ssize_t len, int proto,
 			putenv(env_seq);
 			putenv(env_pid);
 			putenv(env_len);
+			putenv(env_detail);
 			spawn_and_wait(prog_argv);
 			bb_unsetenv(env_proto);
 			bb_unsetenv(env_type);
@@ -470,6 +569,7 @@ static void handle_nlmsghdr_msg(char *buf, ssize_t len, int proto,
 			bb_unsetenv(env_seq);
 			bb_unsetenv(env_pid);
 			bb_unsetenv(env_len);
+			bb_unsetenv(env_detail);
 		}
 
 		(*count)++;
@@ -497,6 +597,7 @@ int netlink_main(int argc UNUSED_PARAM, char **argv)
 	int is_proc;
 	int proto;
 	int fd;
+	char *buf;
 	struct pollfd pfd;
 
 	setup_common_bufsiz();
@@ -519,6 +620,7 @@ int netlink_main(int argc UNUSED_PARAM, char **argv)
 		max_count = xatoul_range(opt_n, 1, ULONG_MAX);
 
 	bb_signals(BB_FATAL_SIGS, record_signo);
+	buf = xmmap_anon(NL_READ_BUF_SZ);
 
  reopen:
 	fd = create_and_bind_to_netlink(proto, (int)groups, rcvbuf);
@@ -531,7 +633,6 @@ int netlink_main(int argc UNUSED_PARAM, char **argv)
 	pfd.events = POLLIN;
 
 	while (!bb_got_signal) {
-		char *buf;
 		ssize_t len;
 		int pr;
 
@@ -544,10 +645,8 @@ int netlink_main(int argc UNUSED_PARAM, char **argv)
 		if (pr <= 0)
 			break;
 
-		buf = xmmap_anon(NL_READ_BUF_SZ);
 		len = safe_read(fd, buf, NL_READ_BUF_SZ - 1);
 		if (len < 0) {
-			munmap(buf, NL_READ_BUF_SZ);
 			if (errno == ENOBUFS) {
 				bb_simple_error_msg("netlink overrun");
 				close(fd);
@@ -555,10 +654,8 @@ int netlink_main(int argc UNUSED_PARAM, char **argv)
 			}
 			bb_simple_perror_msg_and_die("read");
 		}
-		if (len == 0) {
-			munmap(buf, NL_READ_BUF_SZ);
+		if (len == 0)
 			break;
-		}
 
 		if (proto == NETLINK_KOBJECT_UEVENT) {
 			handle_uevent_msg(buf, len, proto_name, argv);
@@ -569,7 +666,6 @@ int netlink_main(int argc UNUSED_PARAM, char **argv)
 			handle_nlmsghdr_msg(buf, len, proto, proto_name, (opts & NL_OPT_x) != 0,
 					    argv, &count, max_count);
 		}
-		munmap(buf, NL_READ_BUF_SZ);
 
 		if (max_count && count >= max_count)
 			break;
@@ -578,5 +674,6 @@ int netlink_main(int argc UNUSED_PARAM, char **argv)
 	if (is_proc)
 		send_proc_cn_mcast(fd, PROC_CN_MCAST_IGNORE, 0);
 	close(fd);
+	munmap(buf, NL_READ_BUF_SZ);
 	return bb_got_signal;
 }

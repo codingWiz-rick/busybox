@@ -96,6 +96,7 @@ int inotifyd_main(int argc, char **argv) MAIN_EXTERNALLY_VISIBLE;
 int inotifyd_main(int argc, char **argv)
 {
 	int n;
+	int num_watches;
 	unsigned mask;
 	struct pollfd pfd;
 	char **watches; // names of files being watched
@@ -113,6 +114,7 @@ int inotifyd_main(int argc, char **argv)
 	args[0] = *argv;
 	args[4] = NULL;
 	argc -= 2; // number of files we watch
+	num_watches = argc;
 
 	// open inotify
 	pfd.fd = inotify_init();
@@ -185,6 +187,9 @@ int inotifyd_main(int argc, char **argv)
 			if (m) {
 				char events[MASK_BITS + 1];
 				char *s = events;
+				const char *wpath = (ie->wd >= 1 && ie->wd <= num_watches)
+						    ? watches[ie->wd]
+						    : "(overflow)";
 				for (i = 0; i < MASK_BITS; ++i, m >>= 1) {
 					if ((m & 1) && (mask_names[i] != '\0'))
 						*s++ = mask_names[i];
@@ -193,19 +198,19 @@ int inotifyd_main(int argc, char **argv)
 				if (LONE_CHAR(args[0], '-')) {
 					/* "inotifyd - FILE": built-in echo */
 					printf(ie->len ? "%s\t%s\t%s\n" : "%s\t%s\n", events,
-							watches[ie->wd],
+							wpath,
 							ie->name);
 					fflush(stdout);
 				} else {
 //					bb_error_msg("exec %s %08X\t%s\t%s\t%s", args[0],
-//						ie->mask, events, watches[ie->wd], ie->len ? ie->name : "");
+//						ie->mask, events, wpath, ie->len ? ie->name : "");
 					args[1] = events;
-					args[2] = watches[ie->wd];
+					args[2] = wpath;
 					args[3] = ie->len ? ie->name : NULL;
 					spawn_and_wait((char **)args);
 				}
 				// we are done if all files got final x event
-				if (ie->mask & 0x8000) {
+				if ((ie->mask & 0x8000) && ie->wd >= 1) {
 					if (--argc <= 0)
 						goto done;
 					inotify_rm_watch(pfd.fd, ie->wd);

@@ -462,6 +462,7 @@ static bool inspect_nspawn_cgroup_dir(const char *cg_root, const char *dname,
 	char *end = NULL;
 	long sup_l;
 	pid_t sup_pid, cpid;
+	int n;
 
 	if (strncmp(dname, "nspawn_", 7) != 0 || !isdigit((unsigned char)dname[7]))
 		return false;
@@ -470,7 +471,9 @@ static bool inspect_nspawn_cgroup_dir(const char *cg_root, const char *dname,
 		return false;
 	sup_pid = (pid_t)sup_l;
 
-	snprintf(cg_dir, sizeof(cg_dir), "%s/%s", cg_root, dname);
+	n = snprintf(cg_dir, sizeof(cg_dir), "%s/%s", cg_root, dname);
+	if (n < 0 || (size_t)n >= sizeof(cg_dir))
+		return false;
 	if (!cgroup_is_populated(cg_dir))
 		return false;
 	if (!pid_is_alive(sup_pid) ||
@@ -511,18 +514,23 @@ static bool collect_containers_from_cgroups(struct container_entry *entries, int
 	}
 
 	/* Also inspect systemd-machined / systemd-nspawn cgroups under machine.slice if present */
-	snprintf(slice_dir, sizeof(slice_dir), "%s/machine.slice", cg_root);
-	d = opendir(slice_dir);
+	{
+		int slen = snprintf(slice_dir, sizeof(slice_dir), "%s/machine.slice", cg_root);
+		d = (slen >= 0 && (size_t)slen < sizeof(slice_dir)) ? opendir(slice_dir) : NULL;
+	}
 	if (d) {
 		while ((de = readdir(d)) != NULL && *count < max_entries) {
 			size_t len = strlen(de->d_name);
 			char cg_dir[PATH_MAX];
 			char mname[128];
 			pid_t cpid;
+			int clen;
 
 			if (len <= 6 || strcmp(de->d_name + len - 6, ".scope") != 0)
 				continue;
-			snprintf(cg_dir, sizeof(cg_dir), "%s/%s", slice_dir, de->d_name);
+			clen = snprintf(cg_dir, sizeof(cg_dir), "%s/%s", slice_dir, de->d_name);
+			if (clen < 0 || (size_t)clen >= sizeof(cg_dir))
+				continue;
 			if (!cgroup_is_populated(cg_dir))
 				continue;
 			cpid = resolve_cgroup_leader_pid(cg_dir, 0);
