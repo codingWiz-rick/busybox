@@ -1206,7 +1206,7 @@ static int magiskboot_kernel_op(const char *image, const char *action, int argc,
 		uint32_t second_sz, extra_sz, recov_dtbo_sz, dtb_sz, bootconfig_sz;
 
 		if (boot_fmt_compressed(k_fmt)) {
-			safe_strncpy(tmp_new_k, "/tmp/mb_kcomp_XXXXXX", sizeof(tmp_new_k));
+			aimg_tmp_path(tmp_new_k, sizeof(tmp_new_k), "mb_kcomp");
 			close(xmkstemp(tmp_new_k));
 			if (compress_file_format(tmp_kdecomp, tmp_new_k, k_fmt) != 0) {
 				bb_error_msg("failed to recompress kernel payload");

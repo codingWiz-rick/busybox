@@ -57,6 +57,7 @@
 #include <openssl/bn.h>
 #include <openssl/rand.h>
 #include <openssl/sha.h>
+#include "bb_android.h"
 
 /* =========================================================================
  * 1. ADB Wire Protocol Definitions
@@ -626,6 +627,157 @@ static void adb_clear_active_endpoint(void)
 	unlink(f);
 }
 
+static int adb_prop_area_lookup(const uint8_t *base, size_t sz, const char *name,
+				char *val, size_t val_sz)
+{
+	const struct prop_area_header *hdr;
+	const uint8_t *data;
+	size_t data_sz;
+	uint32_t cur_off = 0;
+	const char *rem = name;
+
+	if (sz < PROP_AREA_HEADER_SIZE)
+		return -1;
+	hdr = (const struct prop_area_header *)base;
+	if (hdr->magic != PROP_AREA_MAGIC || hdr->version != PROP_AREA_VERSION)
+		return -1;
+	data = base + PROP_AREA_HEADER_SIZE;
+	data_sz = sz - PROP_AREA_HEADER_SIZE;
+
+	while (*rem) {
+		const char *dot = strchr(rem, '.');
+		size_t tok_len = dot ? (size_t)(dot - rem) : strlen(rem);
+		const struct prop_trie_node *nd;
+		uint32_t node_off;
+
+		if (cur_off + sizeof(*nd) > data_sz)
+			return -1;
+		nd = (const struct prop_trie_node *)(data + cur_off);
+		node_off = nd->children;
+
+		while (node_off != 0) {
+			int cmp;
+			size_t min_len;
+			if (node_off + sizeof(*nd) > data_sz)
+				return -1;
+			nd = (const struct prop_trie_node *)(data + node_off);
+			if (node_off + sizeof(*nd) + nd->namelen > data_sz)
+				return -1;
+			min_len = tok_len < nd->namelen ? tok_len : nd->namelen;
+			cmp = memcmp(rem, nd->name, min_len);
+			if (cmp == 0 && tok_len == nd->namelen) {
+				cur_off = node_off;
+				break;
+			}
+			if (cmp < 0 || (cmp == 0 && tok_len < nd->namelen))
+				node_off = nd->left;
+			else
+				node_off = nd->right;
+		}
+		if (node_off == 0)
+			return -1;
+		if (!dot) {
+			const struct prop_info *pi;
+			if (nd->prop == 0 || nd->prop + sizeof(*pi) > data_sz)
+				return -1;
+			pi = (const struct prop_info *)(data + nd->prop);
+			if (pi->serial & PROP_FLAG_LONG) {
+				uint32_t l_off = pi->long_property.offset;
+				if (nd->prop + l_off >= data_sz)
+					return -1;
+				safe_strncpy(val, (const char *)(data + nd->prop + l_off), val_sz);
+			} else {
+				safe_strncpy(val, pi->value, val_sz);
+			}
+			return 0;
+		}
+		rem = dot + 1;
+	}
+	return -1;
+}
+
+static int adb_getprop(const char *name, char *val, size_t val_sz)
+{
+	DIR *dir;
+	struct dirent *de;
+	int pfd[2];
+	pid_t pid;
+
+	val[0] = '\0';
+	if (!bb_is_android())
+		return -1;
+
+	dir = opendir(ANDROID_PROP_DIR);
+	if (dir) {
+		while ((de = readdir(dir)) != NULL) {
+			char path[PATH_MAX];
+			struct stat st;
+			int fd;
+			void *map;
+
+			if (de->d_name[0] == '.') continue;
+			if (strcmp(de->d_name, "property_info") == 0
+			 || strcmp(de->d_name, "properties_serial") == 0)
+				continue;
+			snprintf(path, sizeof(path), "%s/%s", ANDROID_PROP_DIR, de->d_name);
+			fd = open(path, O_RDONLY | O_CLOEXEC);
+			if (fd < 0) continue;
+			if (fstat(fd, &st) == 0 && st.st_size >= (off_t)PROP_AREA_HEADER_SIZE) {
+				map = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_SHARED, fd, 0);
+				if (map != MAP_FAILED) {
+					int hit = adb_prop_area_lookup((const uint8_t *)map,
+								       (size_t)st.st_size,
+								       name, val, val_sz);
+					munmap(map, (size_t)st.st_size);
+					if (hit == 0) {
+						close(fd);
+						closedir(dir);
+						return 0;
+					}
+				}
+			}
+			close(fd);
+		}
+		closedir(dir);
+	}
+
+	/* Fallback: execvp("getprop", ...) without /bin/sh */
+	if (pipe(pfd) == 0) {
+		pid = fork();
+		if (pid == 0) {
+			char *argv_gp[3];
+			int devnull = open("/dev/null", O_WRONLY);
+			dup2(pfd[1], STDOUT_FILENO);
+			if (devnull >= 0) { dup2(devnull, STDERR_FILENO); close(devnull); }
+			close(pfd[0]);
+			close(pfd[1]);
+			argv_gp[0] = (char *)"getprop";
+			argv_gp[1] = (char *)name;
+			argv_gp[2] = NULL;
+			execvp("getprop", argv_gp);
+			_exit(127);
+		}
+		close(pfd[1]);
+		if (pid > 0) {
+			ssize_t n = read(pfd[0], val, val_sz - 1);
+			int status = 0;
+			close(pfd[0]);
+			waitpid(pid, &status, 0);
+			if (n > 0) {
+				char *nl;
+				val[n] = '\0';
+				nl = strchr(val, '\n');
+				if (nl) *nl = '\0';
+				if (val[0]) return 0;
+			}
+		} else {
+			close(pfd[0]);
+		}
+	}
+	val[0] = '\0';
+	return -1;
+}
+
 static int adb_discover_local_wireless_port(void)
 {
 	FILE *p;
@@ -647,40 +799,232 @@ static int adb_discover_local_wireless_port(void)
 		pclose(p);
 	}
 
-	/* 2. Legacy TCP debugging port property */
-	p = popen("getprop service.adb.tcp.port 2>/dev/null", "r");
-	if (p) {
-		if (fgets(buf, sizeof(buf), p)) {
-			port = atoi(buf);
-			if (port > 0 && port <= 65535) {
-				pclose(p);
-				return port;
+	/* 2. Native Android property check (service.adb.tls.port / service.adb.tcp.port / persist.adb.wifi.port) */
+	{
+		static const char *const port_props[3] = {
+			"service.adb.tls.port",
+			"service.adb.tcp.port",
+			"persist.adb.wifi.port"
+		};
+		int pi;
+		for (pi = 0; pi < 3; pi++) {
+			if (adb_getprop(port_props[pi], buf, sizeof(buf)) == 0) {
+				port = atoi(buf);
+				if (port > 0 && port <= 65535)
+					return port;
 			}
 		}
-		pclose(p);
 	}
 
-	/* 3. Scan /proc/net/tcp for listening sockets on localhost */
-	fp = fopen("/proc/net/tcp", "r");
-	if (fp) {
-		if (fgets(line, sizeof(line), fp)) {
-			while (fgets(line, sizeof(line), fp)) {
-				unsigned int sl, laddr, lport, rem_addr, rem_port, state;
-				if (sscanf(line, "%d: %x:%x %x:%x %x", &sl, &laddr, &lport, &rem_addr, &rem_port, &state) == 6) {
-					if (state == 0x0A && (laddr == 0x0100007F || laddr == 0)) {
-						if (lport >= 30000 || lport == 5555) {
-							port = (int)lport;
-							break;
+	/* 3. Scan /proc/net/tcp and /proc/net/tcp6 for listening adbd sockets */
+	{
+		static const char *const tcp_paths[2] = { "/proc/net/tcp", "/proc/net/tcp6" };
+		int ti;
+		for (ti = 0; ti < 2 && port <= 0; ti++) {
+			fp = fopen(tcp_paths[ti], "r");
+			if (!fp) continue;
+			if (fgets(line, sizeof(line), fp)) {
+				while (fgets(line, sizeof(line), fp)) {
+					char laddr_hex[64];
+					unsigned int sl, lport, rem_port, state;
+					char raddr_hex[64];
+					if (sscanf(line, "%u: %63[^:]:%x %63[^:]:%x %x",
+						   &sl, laddr_hex, &lport, raddr_hex, &rem_port, &state) == 6) {
+						if (state == 0x0A && (lport >= 30000 || lport == 5555)) {
+							if (strcmp(laddr_hex, "00000000") == 0
+							 || strcmp(laddr_hex, "0100007F") == 0
+							 || strcmp(laddr_hex, "00000000000000000000000000000000") == 0
+							 || strcmp(laddr_hex, "00000000000000000000000001000000") == 0) {
+								port = (int)lport;
+								break;
+							}
 						}
 					}
 				}
 			}
+			fclose(fp);
 		}
-		fclose(fp);
 		if (port > 0) return port;
 	}
 
 	return 5555;
+}
+
+/*
+ * Lightweight mDNS (224.0.0.251:5353) resolver for _adb-tls-connect._tcp.local
+ * and _adb._tcp.local. Uses QU (unicast response) so no port-5353 bind is needed.
+ */
+static int mdns_skip_name(const uint8_t *pkt, size_t len, size_t off, size_t *next_off)
+{
+	size_t cur = off;
+	int jumped = 0, hops = 0;
+
+	while (cur < len) {
+		uint8_t c = pkt[cur];
+		if (c == 0) {
+			if (!jumped) *next_off = cur + 1;
+			return 0;
+		}
+		if ((c & 0xC0) == 0xC0) {
+			if (cur + 1 >= len) return -1;
+			if (!jumped) *next_off = cur + 2;
+			cur = ((size_t)(c & 0x3F) << 8) | pkt[cur + 1];
+			jumped = 1;
+			if (++hops > 16) return -1;
+		} else {
+			cur += 1 + c;
+		}
+	}
+	return -1;
+}
+
+static int mdns_encode_qname(uint8_t *dst, size_t cap, const char *name)
+{
+	size_t pos = 0;
+	const char *p = name;
+
+	while (*p) {
+		const char *dot = strchr(p, '.');
+		size_t lbl_len = dot ? (size_t)(dot - p) : strlen(p);
+		if (lbl_len == 0 || lbl_len > 63 || pos + 1 + lbl_len >= cap)
+			return -1;
+		dst[pos++] = (uint8_t)lbl_len;
+		memcpy(dst + pos, p, lbl_len);
+		pos += lbl_len;
+		p = dot ? (dot + 1) : (p + lbl_len);
+	}
+	if (pos >= cap) return -1;
+	dst[pos++] = 0;
+	return (int)pos;
+}
+
+static int adb_mdns_discover(const char *filter_host, char *out_host, size_t hsz, int *out_port)
+{
+	static const char *const services[2] = {
+		"_adb-tls-connect._tcp.local",
+		"_adb._tcp.local"
+	};
+	int sock, sidx, found = 0;
+	struct sockaddr_in mcast;
+	struct pollfd pfd;
+	uint8_t pkt[512];
+	int qlen;
+	int round;
+
+	sock = socket(AF_INET, SOCK_DGRAM, 0);
+	if (sock < 0)
+		return -1;
+
+	memset(&mcast, 0, sizeof(mcast));
+	mcast.sin_family = AF_INET;
+	mcast.sin_port = htons(5353);
+	mcast.sin_addr.s_addr = inet_addr("224.0.0.251");
+
+	for (sidx = 0; sidx < 2; sidx++) {
+		memset(pkt, 0, sizeof(pkt));
+		pkt[1] = (uint8_t)(sidx + 1);
+		pkt[5] = 1; /* QDCOUNT = 1 */
+		qlen = mdns_encode_qname(pkt + 12, sizeof(pkt) - 16, services[sidx]);
+		if (qlen > 0) {
+			size_t qend = 12 + (size_t)qlen;
+			pkt[qend]     = 0x00; pkt[qend + 1] = 12;   /* PTR */
+			pkt[qend + 2] = 0x80; pkt[qend + 3] = 0x01; /* IN + QU */
+			sendto(sock, pkt, qend + 4, 0, (struct sockaddr *)&mcast, sizeof(mcast));
+		}
+	}
+
+	pfd.fd = sock;
+	pfd.events = POLLIN;
+
+	for (round = 0; round < 6 && !found; round++) {
+		uint8_t rx[2048];
+		struct sockaddr_in src;
+		socklen_t slen = sizeof(src);
+		ssize_t r;
+		uint16_t qd, an, ns, ar, tot_rr, ridx;
+		size_t off = 12;
+		int srv_port = 0;
+		char a_ip[64] = "";
+
+		if (poll(&pfd, 1, 150) <= 0)
+			continue;
+
+		r = recvfrom(sock, rx, sizeof(rx), 0, (struct sockaddr *)&src, &slen);
+		if (r < 12) continue;
+
+		qd = (uint16_t)((rx[4] << 8) | rx[5]);
+		an = (uint16_t)((rx[6] << 8) | rx[7]);
+		ns = (uint16_t)((rx[8] << 8) | rx[9]);
+		ar = (uint16_t)((rx[10] << 8) | rx[11]);
+
+		for (ridx = 0; ridx < qd && off < (size_t)r; ridx++) {
+			if (mdns_skip_name(rx, (size_t)r, off, &off) != 0) { off = (size_t)r; break; }
+			off += 4;
+		}
+
+		tot_rr = an + ns + ar;
+		for (ridx = 0; ridx < tot_rr && off < (size_t)r; ridx++) {
+			uint16_t rtype, rdlen;
+			if (mdns_skip_name(rx, (size_t)r, off, &off) != 0) break;
+			if (off + 10 > (size_t)r) break;
+			rtype = (uint16_t)((rx[off] << 8) | rx[off + 1]);
+			rdlen = (uint16_t)((rx[off + 8] << 8) | rx[off + 9]);
+			off += 10;
+			if (off + rdlen > (size_t)r) break;
+
+			if (rtype == 33 && rdlen >= 6) { /* SRV */
+				srv_port = (int)((rx[off + 4] << 8) | rx[off + 5]);
+			} else if (rtype == 1 && rdlen == 4) { /* A */
+				inet_ntop(AF_INET, rx + off, a_ip, sizeof(a_ip));
+			}
+			off += rdlen;
+		}
+
+		if (srv_port > 0) {
+			if (!a_ip[0])
+				inet_ntop(AF_INET, &src.sin_addr, a_ip, sizeof(a_ip));
+			if (!filter_host || strcmp(filter_host, a_ip) == 0) {
+				safe_strncpy(out_host, a_ip, hsz);
+				*out_port = srv_port;
+				found = 1;
+			}
+		}
+	}
+
+	close(sock);
+	return found ? 0 : -1;
+}
+
+static int adb_discover_endpoint(const char *filter_host, char *out_host, size_t hsz, int *out_port)
+{
+	char svc[32] = "";
+
+	if (!filter_host && bb_is_android()) {
+		if (adb_getprop("init.svc.adbd", svc, sizeof(svc)) == 0
+		 && strcmp(svc, "running") == 0) {
+			int lport = adb_discover_local_wireless_port();
+			if (lport > 0 && lport != 5555) {
+				safe_strncpy(out_host, "127.0.0.1", hsz);
+				*out_port = lport;
+				return 0;
+			}
+			if (adb_mdns_discover(NULL, out_host, hsz, out_port) == 0)
+				return 0;
+			safe_strncpy(out_host, "127.0.0.1", hsz);
+			*out_port = lport > 0 ? lport : 5555;
+			return 0;
+		}
+	}
+
+	if (adb_mdns_discover(filter_host, out_host, hsz, out_port) == 0)
+		return 0;
+
+	if (filter_host) {
+		safe_strncpy(out_host, filter_host, hsz);
+		*out_port = 5555;
+		return 0;
+	}
+	return -1;
 }
 
 /* =========================================================================
@@ -1302,11 +1646,8 @@ static int adb_show_devices(void)
 	printf("List of devices attached\n");
 	if (adb_load_active_endpoint(host, sizeof(host), &port) == 0) {
 		printf("%s:%d\tdevice\n", host, port);
-	} else {
-		port = adb_discover_local_wireless_port();
-		if (port > 0) {
-			printf("127.0.0.1:%d\tdevice (auto-discovered)\n", port);
-		}
+	} else if (adb_discover_endpoint(NULL, host, sizeof(host), &port) == 0) {
+		printf("%s:%d\tdevice (auto-discovered)\n", host, port);
 	}
 	return 0;
 }
@@ -1318,25 +1659,29 @@ static int adb_show_status(void)
 	const char *kdir = adb_get_key_dir();
 	char *pub_path = concat_path_file(kdir, "adbkey.pub");
 	char buf[64];
-	FILE *p;
+	char sdk[16], model[64], secure[16];
 
 	printf("======================================================================\n");
 	printf("  Android Wireless Debugging & ADB Daemon Status\n");
 	printf("======================================================================\n");
 
-	p = popen("getprop service.adb.tls.port 2>/dev/null", "r");
-	buf[0] = '\0';
-	if (p) { if (fgets(buf, sizeof(buf), p)) { char *nl = strchr(buf, '\n'); if (nl) *nl = '\0'; } pclose(p); }
+	if (bb_is_android()) {
+		if (adb_getprop("ro.product.model", model, sizeof(model)) == 0
+		 && adb_getprop("ro.build.version.sdk", sdk, sizeof(sdk)) == 0) {
+			printf("Device / SDK:                 %s (API %s)\n", model, sdk);
+		}
+		if (adb_getprop("ro.adb.secure", secure, sizeof(secure)) == 0) {
+			printf("ro.adb.secure:                %s\n", secure);
+		}
+	}
+
+	adb_getprop("service.adb.tls.port", buf, sizeof(buf));
 	printf("Wireless Debugging TLS Port:  %s\n", buf[0] ? buf : "inactive / disabled");
 
-	p = popen("getprop service.adb.tcp.port 2>/dev/null", "r");
-	buf[0] = '\0';
-	if (p) { if (fgets(buf, sizeof(buf), p)) { char *nl = strchr(buf, '\n'); if (nl) *nl = '\0'; } pclose(p); }
+	adb_getprop("service.adb.tcp.port", buf, sizeof(buf));
 	printf("Legacy TCP Debugging Port:    %s\n", buf[0] ? buf : "default / unset");
 
-	p = popen("getprop init.svc.adbd 2>/dev/null", "r");
-	buf[0] = '\0';
-	if (p) { if (fgets(buf, sizeof(buf), p)) { char *nl = strchr(buf, '\n'); if (nl) *nl = '\0'; } pclose(p); }
+	adb_getprop("init.svc.adbd", buf, sizeof(buf));
 	printf("ADBD Service State:           %s\n", buf[0] ? buf : "unknown");
 
 	if (adb_load_active_endpoint(host, sizeof(host), &port) == 0) {
@@ -1478,12 +1823,13 @@ int adb_main(int argc, char **argv)
 				}
 				port = atoi(col + 1);
 			} else {
-				safe_strncpy(host_buf, arg, sizeof(host_buf));
-				port = 5555;
+				adb_discover_endpoint(arg, host_buf, sizeof(host_buf), &port);
 			}
 		} else {
-			strcpy(host_buf, "127.0.0.1");
-			port = adb_discover_local_wireless_port();
+			if (adb_discover_endpoint(NULL, host_buf, sizeof(host_buf), &port) != 0) {
+				strcpy(host_buf, "127.0.0.1");
+				port = adb_discover_local_wireless_port();
+			}
 		}
 
 		if (port <= 0) port = 5555;
@@ -1556,12 +1902,13 @@ int adb_main(int argc, char **argv)
 			host_buf[hlen] = '\0';
 			port = atoi(col + 1);
 		} else {
-			safe_strncpy(host_buf, target_device, sizeof(host_buf));
-			port = 5555;
+			adb_discover_endpoint(target_device, host_buf, sizeof(host_buf), &port);
 		}
 	} else if (adb_load_active_endpoint(host_buf, sizeof(host_buf), &port) != 0) {
-		strcpy(host_buf, "127.0.0.1");
-		port = adb_discover_local_wireless_port();
+		if (adb_discover_endpoint(NULL, host_buf, sizeof(host_buf), &port) != 0) {
+			strcpy(host_buf, "127.0.0.1");
+			port = adb_discover_local_wireless_port();
+		}
 	}
 
 	if (port <= 0) port = 5555;

@@ -10,7 +10,7 @@ All applets compile into a standalone static musl binary for AArch64 target devi
 
 | Category | Applets | Description |
 | :--- | :--- | :--- |
-| **1. Boot & Ramdisk** | `init_wrapper`, `aimg`, `simg2img`, `img2simg`, `mksquashfs`, `sqfstar`, `unsquashfs`, `sqfscat` | PID 1 init wrapper, boot image patcher, sparse conversion, and SquashFS creation/extraction |
+| **1. Boot, Ramdisk & Filesystems** | `init_wrapper`, `aimg`, `dtc`, `simg2img`, `img2simg`, `mksquashfs`, `sqfstar`, `unsquashfs`, `sqfscat`, `tune2fs`, `resize2fs`, `fsck.f2fs` | PID 1 init wrapper, boot/super image patcher, Device Tree compiler, sparse conversion, SquashFS suite, and ext4/F2FS inspection & repair |
 | **2. ELF & Binary Tooling** | `fexec`, `readelf`, `patchelf`, `ksyms`, `nm`, `objdump`, `objcopy`, `size`, `ranlib`, `ar`, `addr2line`, `c++filt`, `strip`, `file` | In-memory binary execution, ELF dynamic patching, object/archive binutils, DWARF line resolution, and C++ demangling |
 | **3. Platform & SELinux** | `resetprop`, `getprop`, `setprop`, `run-as`, `sepolicy`, `getenforce`, `setenforce`, `selinuxenabled`, `sendevent`, `log`, `klog` | Shared-memory property engine, app UID switching, SELinux injector, input injection, and kernel ring buffer monitor |
 | **4. Android Binder IPC** | `servicelist`, `binder_ping`, `binder_dump`, `binder_call` | Pure C `/dev/binder` service discovery, latency benchmarking, and typed RPC transactions |
@@ -63,7 +63,7 @@ Universal Android boot, recovery, and vendor image inspection, unpack, repack, a
 * **Direct Kernel Splicing & Payload Extraction**:
   * `aimg --flash-kernel <kernel_img> [partition_or_auto] [--backup] [--no-verify] [--dtb <dtb>]`: Unpacks the target boot partition, splices raw/compressed `<kernel_img>` into place while preserving existing ramdisk, cmdline, and AVB footer alignment, and flashes the spliced boot image. Writing live boot partitions on AVB 2.0-enforcing devices requires an unlocked bootloader and verification disabled in `vbmeta`.
   * `aimg -e <payload.bin> <partition> <out.img>`: Extracts partition images directly from OTA `payload.bin` archives.
-* **Extended Patching**: Flashable AnyKernel3 / Magisk-compatible ZIP creation (`--dist <out.zip> [opts]`), FDT/DTB patching (`--dtb <file> [test|print|patch] [-f]`), AVB flag/hash updating (`--vbmeta`), and dynamic ELF64 kernel module symbol auditing (`--mod-audit <mod.ko> [sym]`).
+* **Extended Patching, Super & Signing**: Flashable AnyKernel3 / Magisk-compatible ZIP creation (`--dist <out.zip> [opts]`), FDT/DTB patching (`--dtb <file> [test|print|patch] [-f]`), standalone AVD/initramfs `ramdisk.img` patching & injection (`--patch-ramdisk <ramdisk.img> [--backup|--restore] [--init <busybox>] [--add-module <mod.ko>] [--add <cpio_path> <file> [mode]]`), Android Dynamic Partitions `super.img` (`--lpunpack`, `--lpmake`, `--lpadd`), AVB 2.0 flag/hash updating, RSA signing & footer management (`--vbmeta <file> [status|disable|restore|update-hash|make|resign|add-hash-footer|erase-footer]`), dynamic ELF64 kernel module symbol auditing (`--mod-audit <mod.ko> [sym]`), ARM32 `zImage` unpack/repack with GOT/LC0/LC1 relocation (`--zimage <info|unpack|repack>`), Android `BootSignature` v1 & AVB 2.0 verification (`--sign` / `--verify`), and ChromeOS `futility` kernel block signing (`--sign-cros`).
 
 ```bash
 # Check image or live partition build status
@@ -125,6 +125,51 @@ busybox unsquashfs -ll out.sqfs
 # Extract image or stream a single file directly to stdout
 busybox unsquashfs -d extracted_dir out.sqfs
 busybox sqfscat out.sqfs /etc/hosts
+```
+
+---
+
+#### `tune2fs`, `resize2fs` & `fsck.f2fs` (alias: `dump.f2fs`)
+Zero-dependency ext2/ext3/ext4 and F2FS live/offline filesystem inspection, tuning, online resizing, and safe metadata repair tools.
+
+* **`tune2fs [-l] [-f] [-c MAX] [-C CNT] [-i DAYS] [-e ACTION] [-m PCT] [-L LABEL] [-U UUID] [-O [^]FEAT,...] BLOCKDEV`**:
+  * `-l`: Inspects ext2/ext3/ext4 superblocks, 64-bit block counts, decoded feature flags (`metadata_csum`, `64bit`, `extent`, `flex_bg`, `encrypt`), and validates `s_checksum` CRC32c.
+  * Modifies labels (`-L`), UUIDs (`-U random|clear|<uuid>`), reserved block percentage (`-m`), error behavior (`-e continue|remount-ro|panic`), mount counts (`-c`, `-C`, `-i`), and feature flags (`-O`), automatically recalculating `metadata_csum` CRC32c.
+* **`resize2fs [-f] [-p] [-P] DEVICE [SIZE]`**:
+  * `-P`: Reports current filesystem block count, block size, mount point, and backing device/image capacity.
+  * Performs atomic online ext4 expansion on mounted filesystems (e.g., `/data` or loop-mounted container images) via `EXT4_IOC_RESIZE_FS`.
+* **`fsck.f2fs` / `dump.f2fs [-f] [-p] [-y] [-n] [-v] BLOCKDEV`**:
+  * Validates primary and backup F2FS superblocks (`0xF2F52010`) and Checkpoint Pack 1 & 2 CRC32 checksums and versions.
+  * `-f` / `-p` / `-y`: Restores corrupt primary/backup superblocks and clears `CP_ERROR_FLAG` / `CP_FSCK_FLAG` in the active checkpoint with CRC32 recalculation.
+
+```bash
+# Inspect ext4 superblock and verify metadata_csum CRC32c
+busybox tune2fs -l /dev/block/by-name/userdata
+
+# Query ext4 capacity and perform online resize on mounted filesystem
+busybox resize2fs -P /dev/block/by-name/userdata
+busybox resize2fs /dev/block/by-name/userdata
+
+# Inspect F2FS superblock/checkpoints or perform safe metadata repair
+busybox fsck.f2fs -v /dev/block/by-name/userdata
+busybox fsck.f2fs -f /dev/block/by-name/userdata
+```
+
+---
+
+#### `dtc`
+Zero-dependency Flattened Device Tree (FDT v17) compiler and decompiler (`dts` ↔ `dtb`).
+
+* `dtc [-I dts|dtb] [-O dts|dtb] [-o OUTFILE] [-q] [-f] [INFILE]`
+* Auto-detects input format (`0xd00dfeed` → `dtb`, otherwise `dts`) and defaults `-o` to `stdout`.
+* Supports `/dts-v1/;`, `/memreserve/`, node labels, `&phandle` reference resolution, string lists, cell arrays (`<...>`), and byte arrays (`[...]`).
+
+```bash
+# Decompile binary DTB to human-readable DTS
+busybox dtc -I dtb -O dts -o devicetree.dts devicetree.dtb
+
+# Compile modified DTS back to binary DTB
+busybox dtc -I dts -O dtb -o devicetree.dtb devicetree.dts
 ```
 
 ---

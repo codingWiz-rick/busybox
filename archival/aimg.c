@@ -274,6 +274,45 @@ static void *magiskboot_read_file(const char *path, size_t *out_sz) {
 	return buf;
 }
 
+static const char *aimg_tmpdir(void) {
+	const char *cands[7];
+	int i;
+
+	cands[0] = getenv("TMPDIR");
+	cands[1] = getenv("TEMP");
+	cands[2] = getenv("TMP");
+	cands[3] = "/tmp";
+	cands[4] = "/data/local/tmp";
+	cands[5] = getenv("HOME");
+	cands[6] = ".";
+
+	for (i = 0; i < 7; i++) {
+		if (cands[i] && cands[i][0] && access(cands[i], W_OK | X_OK) == 0)
+			return cands[i];
+	}
+	return ".";
+}
+
+static void aimg_tmp_path(char *buf, size_t sz, const char *prefix) {
+	snprintf(buf, sz, "%s/%s_XXXXXX", aimg_tmpdir(), prefix);
+}
+
+static int aimg_anon_fd(const char *name, bool *is_memfd) {
+	int fd = -1;
+#ifdef __NR_memfd_create
+# ifndef MFD_CLOEXEC
+#  define MFD_CLOEXEC 0x0001U
+# endif
+	fd = (int)syscall(__NR_memfd_create, name, MFD_CLOEXEC);
+#endif
+	if (fd >= 0) {
+		if (is_memfd) *is_memfd = true;
+		return fd;
+	}
+	if (is_memfd) *is_memfd = false;
+	return -1;
+}
+
 /* =========================================================================
  * 2. Header Properties Serialization & Deserialization
  * ========================================================================= */
@@ -648,10 +687,12 @@ static int dyn_hdr_load_props(boot_dyn_hdr_t *hdr, const char *path) {
  * ========================================================================= */
 
 static int bb_decompress_data(uint8_t fmt, const void *in, size_t in_sz, int out_fd) {
-	char tmp_path[] = "/tmp/mb_decomp_XXXXXX";
+	char tmp_path[PATH_MAX];
 	int in_fd;
 	int ret = 0;
 	transformer_state_t xstate;
+
+	aimg_tmp_path(tmp_path, sizeof(tmp_path), "mb_decomp");
 
 	if (!in || in_sz == 0 || out_fd < 0) return -1;
 
@@ -2405,7 +2446,7 @@ static const char *prepare_kernel_for_repack(boot_img_t *boot, bool skip_comp, c
 				return KERNEL_FILE;
 			}
 		}
-		safe_strncpy(tmp_buf, "/tmp/mb_kernel_XXXXXX", tmp_sz);
+		aimg_tmp_path(tmp_buf, tmp_sz, "mb_kernel");
 		close(xmkstemp(tmp_buf));
 		if (compress_file_format(KERNEL_FILE, tmp_buf, boot->k_fmt) == 0) {
 			return tmp_buf;
@@ -2431,7 +2472,7 @@ static const char *prepare_ramdisk_for_repack(boot_img_t *boot, bool skip_comp, 
 				return RAMDISK_FILE;
 			}
 		}
-		safe_strncpy(tmp_buf, "/tmp/mb_ramdisk_XXXXXX", tmp_sz);
+		aimg_tmp_path(tmp_buf, tmp_sz, "mb_ramdisk");
 		close(xmkstemp(tmp_buf));
 		if (compress_file_format(RAMDISK_FILE, tmp_buf, boot->r_fmt) == 0) {
 			return tmp_buf;
@@ -3864,7 +3905,7 @@ static int magiskboot_cpio(int argc, char **argv) {
 			boot_img_free(&boot);
 			return 1;
 		}
-		safe_strncpy(tmp_decomp, "/tmp/mb_cpiord_XXXXXX", sizeof(tmp_decomp));
+		aimg_tmp_path(tmp_decomp, sizeof(tmp_decomp), "mb_cpiord");
 		tfd = mkstemp(tmp_decomp);
 		if (tfd < 0) {
 			boot_img_free(&boot);
@@ -3883,7 +3924,7 @@ static int magiskboot_cpio(int argc, char **argv) {
 		int tfd;
 		cbuf = magiskboot_read_file(target_file, &csz);
 		if (!cbuf) return 1;
-		safe_strncpy(tmp_decomp, "/tmp/mb_decomp_XXXXXX", sizeof(tmp_decomp));
+		aimg_tmp_path(tmp_decomp, sizeof(tmp_decomp), "mb_decomp");
 		tfd = mkstemp(tmp_decomp);
 		if (tfd < 0) { free(cbuf); return 1; }
 		bb_decompress_data(fmt, cbuf, csz, tfd);
@@ -3934,12 +3975,12 @@ static int magiskboot_cpio(int argc, char **argv) {
 			char tmp_new_cpio[PATH_MAX];
 			char tmp_new_rd[PATH_MAX];
 
-			safe_strncpy(tmp_new_cpio, "/tmp/mb_newcpio_XXXXXX", sizeof(tmp_new_cpio));
+			aimg_tmp_path(tmp_new_cpio, sizeof(tmp_new_cpio), "mb_newcpio");
 			close(xmkstemp(tmp_new_cpio));
 			cpio_write_all(tmp_new_cpio, head);
 
 			if (boot_fmt_compressed(boot.r_fmt)) {
-				safe_strncpy(tmp_new_rd, "/tmp/mb_newrd_XXXXXX", sizeof(tmp_new_rd));
+				aimg_tmp_path(tmp_new_rd, sizeof(tmp_new_rd), "mb_newrd");
 				close(xmkstemp(tmp_new_rd));
 				compress_file_format(tmp_new_cpio, tmp_new_rd, boot.r_fmt);
 				unlink(tmp_new_cpio);
@@ -3965,6 +4006,241 @@ static int magiskboot_cpio(int argc, char **argv) {
 
 	if (tmp_decomp[0]) unlink(tmp_decomp);
 	if (is_boot_img) boot_img_free(&boot);
+	cpio_free_all(head);
+	return ret;
+}
+
+static cpio_node_t *cpio_find_node(cpio_node_t *head, const char *name)
+{
+	cpio_node_t *cur;
+	for (cur = head; cur; cur = cur->next) {
+		if (strcmp(cur->name, name) == 0)
+			return cur;
+	}
+	return NULL;
+}
+
+/*
+ * Standalone AVD / Initramfs ramdisk.img patch & inject workflow (rootAVD parity)
+ * Supports compressed (gzip/lz4/lz4_legacy/xz/bzip2/zstd) or raw CPIO ramdisks
+ * without requiring an ANDROID! boot header.
+ */
+static int aimg_patch_ramdisk_cmd(int argc, char **argv)
+{
+	const char *target = NULL, *out_path = NULL, *init_bin = NULL;
+	bool do_backup = false, do_restore = false, do_patch = false;
+	const char *modules[64];
+	int num_mods = 0;
+	struct { const char *cpio_path; const char *local_path; const char *mode; } adds[64];
+	int num_adds = 0;
+	struct { const char *path; const char *mode; } mkdirs[32];
+	int num_mkdirs = 0;
+	const char *rms[32];
+	int num_rms = 0;
+	int i, fd, ret = 0;
+	uint8_t fmt = BOOT_FMT_UNKNOWN;
+	uint8_t probe[4096];
+	ssize_t pn;
+	char tmp_decomp[PATH_MAX], tmp_out[PATH_MAX], backup_path[PATH_MAX];
+	cpio_node_t *head = NULL;
+	bool modified = false;
+
+	tmp_decomp[0] = '\0';
+	tmp_out[0] = '\0';
+
+	for (i = 2; i < argc; i++) {
+		if (strcmp(argv[i], "--backup") == 0) do_backup = true;
+		else if (strcmp(argv[i], "--restore") == 0) do_restore = true;
+		else if (strcmp(argv[i], "--patch") == 0) do_patch = true;
+		else if (strcmp(argv[i], "--out") == 0 && i + 1 < argc) out_path = argv[++i];
+		else if (strcmp(argv[i], "--init") == 0 && i + 1 < argc) init_bin = argv[++i];
+		else if (strcmp(argv[i], "--add-module") == 0 && i + 1 < argc) {
+			if (num_mods >= 64) bb_error_msg_and_die("too many --add-module entries");
+			modules[num_mods++] = argv[++i];
+		} else if (strcmp(argv[i], "--add") == 0 && i + 2 < argc) {
+			if (num_adds >= 64) bb_error_msg_and_die("too many --add entries");
+			adds[num_adds].cpio_path = argv[++i];
+			adds[num_adds].local_path = argv[++i];
+			adds[num_adds].mode = (i + 1 < argc && isdigit((unsigned char)argv[i + 1][0]))
+						? argv[++i] : "0644";
+			num_adds++;
+		} else if (strcmp(argv[i], "--mkdir") == 0 && i + 1 < argc) {
+			if (num_mkdirs >= 32) bb_error_msg_and_die("too many --mkdir entries");
+			mkdirs[num_mkdirs].path = argv[++i];
+			mkdirs[num_mkdirs].mode = (i + 1 < argc && isdigit((unsigned char)argv[i + 1][0]))
+						  ? argv[++i] : "0755";
+			num_mkdirs++;
+		} else if (strcmp(argv[i], "--rm") == 0 && i + 1 < argc) {
+			if (num_rms >= 32) bb_error_msg_and_die("too many --rm entries");
+			rms[num_rms++] = argv[++i];
+		} else if (!target && argv[i][0] != '-') {
+			target = argv[i];
+		} else {
+			bb_error_msg_and_die("unknown --patch-ramdisk option: %s", argv[i]);
+		}
+	}
+
+	if (!target)
+		bb_error_msg_and_die("usage: aimg --patch-ramdisk <ramdisk.img> [--backup|--restore] [--init <busybox>] [--add-module <mod.ko>] [--add <cpio_path> <file> [mode]] [--mkdir <dir> [mode]] [--rm <path>] [--patch] [--out <out.img>]");
+
+	snprintf(backup_path, sizeof(backup_path), "%s.backup", target);
+	if (do_restore) {
+		if (access(backup_path, F_OK) != 0)
+			bb_error_msg_and_die("backup not found: %s", backup_path);
+		if (copy_file(backup_path, target, FILEUTILS_FORCE) != 0)
+			bb_error_msg_and_die("failed to restore %s from %s", target, backup_path);
+		printf("Restored %s from %s\n", target, backup_path);
+		return 0;
+	}
+
+	if (do_backup && access(backup_path, F_OK) != 0) {
+		if (copy_file(target, backup_path, FILEUTILS_FORCE) != 0)
+			bb_error_msg_and_die("failed to create backup %s", backup_path);
+		printf("Backed up %s -> %s\n", target, backup_path);
+	}
+
+	if (!out_path)
+		out_path = target;
+
+	fd = xopen(target, O_RDONLY);
+	pn = full_read(fd, probe, sizeof(probe));
+	xclose(fd);
+	if (pn > 0)
+		fmt = boot_check_fmt(probe, (size_t)pn);
+
+	if (boot_fmt_compressed(fmt)) {
+		size_t csz = 0;
+		void *cbuf = magiskboot_read_file(target, &csz);
+		int tfd;
+		if (!cbuf)
+			return 1;
+		aimg_tmp_path(tmp_decomp, sizeof(tmp_decomp), "mb_rdpatch");
+		tfd = mkstemp(tmp_decomp);
+		if (tfd < 0) {
+			free(cbuf);
+			return 1;
+		}
+		if (bb_decompress_data(fmt, cbuf, csz, tfd) < 0) {
+			xclose(tfd);
+			free(cbuf);
+			unlink(tmp_decomp);
+			bb_error_msg_and_die("failed to decompress %s (%s)", target, boot_fmt2name(fmt));
+		}
+		xclose(tfd);
+		free(cbuf);
+		head = cpio_read_all(tmp_decomp);
+	} else {
+		head = cpio_read_all(target);
+	}
+
+	if (!head) {
+		if (tmp_decomp[0]) unlink(tmp_decomp);
+		bb_error_msg_and_die("%s: failed to parse CPIO ramdisk", target);
+	}
+
+	if (do_patch) {
+		char *a[] = { (char *)"patch" };
+		cpio_exec_cmd(&head, 1, a, &modified);
+	}
+
+	for (i = 0; i < num_mkdirs; i++) {
+		char *a[] = { (char *)"mkdir", (char *)mkdirs[i].mode, (char *)mkdirs[i].path };
+		cpio_exec_cmd(&head, 3, a, &modified);
+	}
+
+	for (i = 0; i < num_rms; i++) {
+		char *a[] = { (char *)"rm", (char *)rms[i] };
+		cpio_exec_cmd(&head, 2, a, &modified);
+	}
+
+	if (init_bin) {
+		if (cpio_find_node(head, "init") && !cpio_find_node(head, "init.real")) {
+			char *mv_a[] = { (char *)"mv", (char *)"init", (char *)"init.real" };
+			cpio_exec_cmd(&head, 3, mv_a, &modified);
+		}
+		{
+			char *mk_a[] = { (char *)"mkdir", (char *)"0755", (char *)"sbin" };
+			char *add_init[] = { (char *)"add", (char *)"0755", (char *)"init", (char *)init_bin };
+			char *add_bb[] = { (char *)"add", (char *)"0755", (char *)"sbin/busybox", (char *)init_bin };
+			cpio_exec_cmd(&head, 3, mk_a, &modified);
+			cpio_exec_cmd(&head, 4, add_init, &modified);
+			cpio_exec_cmd(&head, 4, add_bb, &modified);
+		}
+	}
+
+	if (num_mods > 0) {
+		char *mk_lib[] = { (char *)"mkdir", (char *)"0755", (char *)"lib" };
+		char *mk_mod[] = { (char *)"mkdir", (char *)"0755", (char *)"lib/modules" };
+		char tmp_load[PATH_MAX];
+		int lfd;
+		cpio_node_t *existing_load;
+
+		cpio_exec_cmd(&head, 3, mk_lib, &modified);
+		cpio_exec_cmd(&head, 3, mk_mod, &modified);
+
+		aimg_tmp_path(tmp_load, sizeof(tmp_load), "mb_modload");
+		lfd = mkstemp(tmp_load);
+		if (lfd < 0) bb_perror_msg_and_die("mkstemp");
+		existing_load = cpio_find_node(head, "lib/modules/modules.load");
+		if (existing_load && existing_load->data && existing_load->filesize > 0) {
+			full_write(lfd, existing_load->data, existing_load->filesize);
+			if (((const char *)existing_load->data)[existing_load->filesize - 1] != '\n')
+				full_write(lfd, "\n", 1);
+		}
+
+		for (i = 0; i < num_mods; i++) {
+			const char *bname = bb_basename(modules[i]);
+			char cpath[PATH_MAX];
+			char *add_m[4];
+			snprintf(cpath, sizeof(cpath), "lib/modules/%s", bname);
+			add_m[0] = (char *)"add";
+			add_m[1] = (char *)"0644";
+			add_m[2] = cpath;
+			add_m[3] = (char *)modules[i];
+			cpio_exec_cmd(&head, 4, add_m, &modified);
+			full_write(lfd, bname, strlen(bname));
+			full_write(lfd, "\n", 1);
+		}
+		xclose(lfd);
+		{
+			char *add_l[] = { (char *)"add", (char *)"0644", (char *)"lib/modules/modules.load", tmp_load };
+			cpio_exec_cmd(&head, 4, add_l, &modified);
+		}
+		unlink(tmp_load);
+	}
+
+	for (i = 0; i < num_adds; i++) {
+		char *a[] = { (char *)"add", (char *)adds[i].mode, (char *)adds[i].cpio_path, (char *)adds[i].local_path };
+		cpio_exec_cmd(&head, 4, a, &modified);
+	}
+
+	if (modified || strcmp(out_path, target) != 0) {
+		if (boot_fmt_compressed(fmt)) {
+			if (!tmp_decomp[0]) {
+				aimg_tmp_path(tmp_decomp, sizeof(tmp_decomp), "mb_rdcpio");
+				close(xmkstemp(tmp_decomp));
+			}
+			cpio_write_all(tmp_decomp, head);
+			aimg_tmp_path(tmp_out, sizeof(tmp_out), "mb_rdout");
+			close(xmkstemp(tmp_out));
+			if (compress_file_format(tmp_decomp, tmp_out, fmt) != 0) {
+				unlink(tmp_out);
+				if (tmp_decomp[0]) unlink(tmp_decomp);
+				cpio_free_all(head);
+				bb_error_msg_and_die("failed to recompress ramdisk as %s", boot_fmt2name(fmt));
+			}
+			if (safe_rename_or_copy(tmp_out, out_path) != 0) {
+				unlink(tmp_out);
+				bb_perror_msg_and_die("failed writing %s", out_path);
+			}
+		} else {
+			ret = cpio_write_all(out_path, head);
+		}
+		printf("Patched standalone ramdisk (%s) -> %s\n",
+			boot_fmt_compressed(fmt) ? boot_fmt2name(fmt) : "cpio", out_path);
+	}
+
+	if (tmp_decomp[0]) unlink(tmp_decomp);
 	cpio_free_all(head);
 	return ret;
 }
@@ -4606,7 +4882,7 @@ static int magiskboot_init_op(const char *image, const char *action, const char 
 		return 1;
 	}
 
-	safe_strncpy(tmp_cpio, "/tmp/mb_init_XXXXXX", sizeof(tmp_cpio));
+	aimg_tmp_path(tmp_cpio, sizeof(tmp_cpio), "mb_init");
 	c_fd = xmkstemp(tmp_cpio);
 
 	if (boot_fmt_compressed(boot.r_fmt)) {
@@ -4884,13 +5160,13 @@ static int magiskboot_init_op(const char *image, const char *action, const char 
 		char tmp_new_rd[PATH_MAX];
 		char final_target[PATH_MAX];
 
-		safe_strncpy(tmp_new_cpio, "/tmp/mb_new_cpio_XXXXXX", sizeof(tmp_new_cpio));
+		aimg_tmp_path(tmp_new_cpio, sizeof(tmp_new_cpio), "mb_new_cpio");
 		close(xmkstemp(tmp_new_cpio));
 		cpio_write_all(tmp_new_cpio, head);
 		cpio_free_all(head);
 
 		if (boot_fmt_compressed(boot.r_fmt)) {
-			safe_strncpy(tmp_new_rd, "/tmp/mb_new_rd_XXXXXX", sizeof(tmp_new_rd));
+			aimg_tmp_path(tmp_new_rd, sizeof(tmp_new_rd), "mb_new_rd");
 			close(xmkstemp(tmp_new_rd));
 			if (compress_file_format(tmp_new_cpio, tmp_new_rd, boot.r_fmt) != 0) {
 				bb_error_msg("failed to compress ramdisk (format: %s)", boot_fmt2name(boot.r_fmt));
@@ -4942,6 +5218,13 @@ static int magiskboot_init_op(const char *image, const char *action, const char 
  * 12. Universal Recovery Flashable ZIP Packaging & ZIP Archive Engine
  * ========================================================================= */
 #include "aimg_zip.c"
+
+/* =========================================================================
+ * 12b. ARM32 zImage Unpack/Repack & BootSignature v1 / ChromeOS Signing
+ * ========================================================================= */
+#include "aimg_zimage.c"
+#include "aimg_sign.c"
+#include "aimg_lp.c"
 
 /* =========================================================================
  * 13. Android FSTAB & Kernel Command-Line Toolkit
@@ -5369,6 +5652,15 @@ static int magiskboot_vbmeta_op(int argc, char **argv) {
 	target = argv[2];
 	if (argc >= 4) action = argv[3];
 
+	if (strcmp(action, "resign") == 0)
+		return aimg_avb2_resign_cmd(target, argc, argv);
+	if (strcmp(action, "make") == 0)
+		return aimg_avb2_make_cmd(target, argc, argv);
+	if (strcmp(action, "add-hash-footer") == 0)
+		return aimg_avb2_add_hash_footer_cmd(target, argc, argv);
+	if (strcmp(action, "erase-footer") == 0)
+		return aimg_avb2_erase_footer_cmd(target);
+
 	act_idx = index_in_strings(vbmeta_acts, action);
 
 	fd = open_or_warn(target, (act_idx <= VBMETA_ACT_show) ? (O_RDONLY | O_CLOEXEC) : (O_RDWR | O_CLOEXEC));
@@ -5756,7 +6048,7 @@ static int magiskboot_set_recovery_op(int argc, char **argv)
 	if (!getcwd(old_cwd, sizeof(old_cwd))) {
 		strcpy(old_cwd, ".");
 	}
-	safe_strncpy(tmp_work_dir, "/tmp/mb_setrec_XXXXXX", sizeof(tmp_work_dir));
+	aimg_tmp_path(tmp_work_dir, sizeof(tmp_work_dir), "mb_setrec");
 	if (!mkdtemp(tmp_work_dir)) {
 		bb_perror_msg("cannot create temporary directory '%s'", tmp_work_dir);
 		return 1;
@@ -6010,7 +6302,7 @@ static int magiskboot_extract_recovery_op(int argc, char **argv)
 		}
 	}
 
-	safe_strncpy(tmp_work_dir, "/tmp/mb_extrec_XXXXXX", sizeof(tmp_work_dir));
+	aimg_tmp_path(tmp_work_dir, sizeof(tmp_work_dir), "mb_extrec");
 	if (!mkdtemp(tmp_work_dir)) {
 		bb_perror_msg("cannot create temporary directory '%s'", tmp_work_dir);
 		return 1;
@@ -6348,7 +6640,7 @@ static int magiskboot_set_ramdisk_op(int argc, char **argv)
 		strcpy(old_cwd, ".");
 	}
 
-	safe_strncpy(tmp_work_dir, "/tmp/mb_setrd_XXXXXX", sizeof(tmp_work_dir));
+	aimg_tmp_path(tmp_work_dir, sizeof(tmp_work_dir), "mb_setrd");
 	if (!mkdtemp(tmp_work_dir)) {
 		bb_perror_msg("cannot create temporary directory '%s'", tmp_work_dir);
 		return 1;
@@ -6643,7 +6935,7 @@ static int magiskboot_flash_kernel_op(int argc, char **argv) {
 		strcpy(old_cwd, ".");
 	}
 
-	safe_strncpy(tmp_work_dir, "/tmp/mb_flk_XXXXXX", sizeof(tmp_work_dir));
+	aimg_tmp_path(tmp_work_dir, sizeof(tmp_work_dir), "mb_flk");
 	if (!mkdtemp(tmp_work_dir)) {
 		bb_perror_msg("cannot create temporary directory '%s'", tmp_work_dir);
 		return 1;
@@ -7110,7 +7402,7 @@ static int magiskboot_patch_fstab_op(int argc, char **argv) {
 			strcpy(old_cwd, ".");
 		}
 
-		safe_strncpy(tmp_dir, "/tmp/mb_pfst_XXXXXX", sizeof(tmp_dir));
+		aimg_tmp_path(tmp_dir, sizeof(tmp_dir), "mb_pfst");
 		if (!mkdtemp(tmp_dir)) {
 			bb_perror_msg("cannot create temporary directory '%s'", tmp_dir);
 			return 1;
@@ -7357,8 +7649,10 @@ static int payload_extract_partition_ops(int in_fd, off_t data_base, const uint8
 						xlseek(out_fd, extents[0].start_block * 4096, SEEK_SET);
 						bb_decompress_data(fmt, cbuf, data_length, out_fd);
 					} else {
-						char tmp_path[] = "/tmp/mb_op_XXXXXX";
-						int tmp_fd = xmkstemp(tmp_path);
+						char tmp_path[PATH_MAX];
+						int tmp_fd;
+						aimg_tmp_path(tmp_path, sizeof(tmp_path), "mb_op");
+						tmp_fd = xmkstemp(tmp_path);
 						unlink(tmp_path);
 						bb_decompress_data(fmt, cbuf, data_length, tmp_fd);
 						for (i = 0; i < num_extents; i++) {
@@ -7590,10 +7884,13 @@ static int payload_extract(const char *payload_path, const char *target, const c
 
 	/* 2. Inner component extraction (kernel, ramdisk, dtb, etc.) */
 	if (is_inner_boot_component(target)) {
-		char tmp_boot[] = "/tmp/mb_payload_boot_XXXXXX";
-		int fd = xmkstemp(tmp_boot);
+		char tmp_boot[PATH_MAX];
+		int fd;
 		const char *boot_part = "boot";
 		int ret;
+
+		aimg_tmp_path(tmp_boot, sizeof(tmp_boot), "mb_payload_boot");
+		fd = xmkstemp(tmp_boot);
 
 		close(fd);
 		if (!payload_has_partition(payload_path, "boot")) {
@@ -8276,7 +8573,7 @@ static int magiskboot_modify_flags_core(const char *target, bool live,
 		final_dest = target;
 	}
 
-	safe_strncpy(tmp_dir, "/tmp/mb_bflags_XXXXXX", sizeof(tmp_dir));
+	aimg_tmp_path(tmp_dir, sizeof(tmp_dir), "mb_bflags");
 	if (!mkdtemp(tmp_dir)) {
 		bb_perror_msg("failed to create temporary directory '%s'", tmp_dir);
 		return 1;
@@ -8643,7 +8940,7 @@ static int magiskboot_build_status_op(int argc, char **argv)
 	/* 3. Ramdisk properties inspection */
 	if (boot.ramdisk && boot.ramdisk_size > 0) {
 		has_ramdisk = true;
-		safe_strncpy(tmp_cpio, "/tmp/mb_bstat_XXXXXX", sizeof(tmp_cpio));
+		aimg_tmp_path(tmp_cpio, sizeof(tmp_cpio), "mb_bstat");
 		c_fd = xmkstemp(tmp_cpio);
 		if (boot_fmt_compressed(boot.r_fmt)) {
 			bb_decompress_data(boot.r_fmt, boot.ramdisk, boot.ramdisk_size, c_fd);
@@ -9001,6 +9298,24 @@ int aimg_main(int argc, char **argv) {
 		"--set-insecure-adb\0"
 		"set-insecure-adb\0"
 
+		/* zImage & Signing */
+		"--zimage\0"
+		"zimage\0"
+		"--sign\0"
+		"sign\0"
+		"--verify\0"
+		"verify\0"
+		"--sign-cros\0"
+		"sign-cros\0"
+		"--lpunpack\0"
+		"lpunpack\0"
+		"--lpmake\0"
+		"lpmake\0"
+		"--lpadd\0"
+		"lpadd\0"
+		"--patch-ramdisk\0"
+		"patch-ramdisk\0"
+
 		/* Help */
 		"-h\0"
 		"--help\0"
@@ -9123,6 +9438,23 @@ int aimg_main(int argc, char **argv) {
 		CMD_set_debuggable_no_dash,
 		CMD_set_insecure_adb,
 		CMD_set_insecure_adb_no_dash,
+
+		CMD_zimage,
+		CMD_zimage_no_dash,
+		CMD_sign,
+		CMD_sign_no_dash,
+		CMD_verify,
+		CMD_verify_no_dash,
+		CMD_sign_cros,
+		CMD_sign_cros_no_dash,
+		CMD_lpunpack,
+		CMD_lpunpack_no_dash,
+		CMD_lpmake,
+		CMD_lpmake_no_dash,
+		CMD_lpadd,
+		CMD_lpadd_no_dash,
+		CMD_patch_ramdisk,
+		CMD_patch_ramdisk_no_dash,
 
 		CMD_h,
 		CMD_help,
@@ -9564,6 +9896,38 @@ int aimg_main(int argc, char **argv) {
 	case CMD_set_insecure_adb_no_dash:
 		if (argc < 3) bb_show_usage();
 		return magiskboot_set_flag_op(argc, argv, "insecure-adb");
+
+	case CMD_zimage:
+	case CMD_zimage_no_dash:
+		return aimg_zimage_cmd(argc, argv);
+
+	case CMD_sign:
+	case CMD_sign_no_dash:
+		return aimg_sign_cmd(argc, argv);
+
+	case CMD_verify:
+	case CMD_verify_no_dash:
+		return aimg_verify_cmd(argc, argv);
+
+	case CMD_sign_cros:
+	case CMD_sign_cros_no_dash:
+		return aimg_sign_cros_cmd(argc, argv);
+
+	case CMD_lpunpack:
+	case CMD_lpunpack_no_dash:
+		return aimg_lpunpack_cmd(argc, argv);
+
+	case CMD_lpmake:
+	case CMD_lpmake_no_dash:
+		return aimg_lpmake_cmd(argc, argv);
+
+	case CMD_lpadd:
+	case CMD_lpadd_no_dash:
+		return aimg_lpadd_cmd(argc, argv);
+
+	case CMD_patch_ramdisk:
+	case CMD_patch_ramdisk_no_dash:
+		return aimg_patch_ramdisk_cmd(argc, argv);
 
 	case CMD_h:
 	case CMD_help:

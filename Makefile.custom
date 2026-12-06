@@ -271,7 +271,7 @@ define VERIFY_TOOLCHAIN
 	fi
 endef
 
-.PHONY: arm64 host glibc arm32 riscv64 all-bins clean-bins info
+.PHONY: arm64 host glibc arm32 riscv64 all-bins clean-bins host-deps info
 
 # Diagnostics: Show detected host environment & available toolchains
 info:
@@ -346,7 +346,7 @@ arm64:
 	$(call VERIFY_TOOLCHAIN,$(CROSS_ARM64_MUSL),arm64,$(CANDIDATES_ARM64))
 	@rm -rf .lib_stripped
 	@echo "==> Building BusyBox for Android (ARM64 musl, static=$(STATIC_ARM64))..."
-	env -u CFLAGS -u AFLAGS $(MAKE) ARCH=arm64 CROSS_COMPILE=$(CROSS_ARM64_MUSL) LDFLAGS="$(call LDFLAGS_STATIC_FLAG,$(STATIC_ARM64))" -j$(NPROC) busybox
+	env -u CFLAGS -u AFLAGS $(MAKE) ARCH=arm64 CROSS_COMPILE=$(CROSS_ARM64_MUSL) LDFLAGS="$(call LDFLAGS_STATIC_FLAG,$(STATIC_ARM64)) -Wl,--gc-sections -Wl,--as-needed -Wl,--sort-section=alignment -Wl,--build-id=none" -j$(NPROC) busybox
 	@mkdir -p $(BIN_DIR)
 	@cp -f busybox $(BIN_DIR)/busybox-arm64
 	$(call REPORT_AND_STRIP,$(CROSS_ARM64_MUSL),$(BIN_DIR)/busybox-arm64)
@@ -395,3 +395,23 @@ all-bins:
 # 6. Clean Saved Binaries and Staged Objects
 clean-bins:
 	rm -rf $(BIN_DIR) .lib_stripped
+
+# 7. Install Host Build Dependencies & Linked Development Libraries (Fedora dnf / Debian apt-get)
+host-deps:
+	@echo "==> Installing host build tools and development libraries..."
+	@if command -v dnf >/dev/null 2>&1; then \
+		sudo dnf install -y \
+			gcc glibc-devel make \
+			openssl-devel xz-devel lzo-devel \
+			libselinux-devel libsepol-devel libsepol-static \
+			zlib-devel libzstd-devel lz4-devel; \
+	elif command -v apt-get >/dev/null 2>&1; then \
+		sudo apt-get update && sudo apt-get install -y \
+			build-essential \
+			libssl-dev liblzma-dev liblzo2-dev \
+			libselinux1-dev libsepol-dev \
+			zlib1g-dev libzstd-dev liblz4-dev; \
+	else \
+		echo "Error: neither dnf nor apt-get found." >&2; \
+		exit 1; \
+	fi

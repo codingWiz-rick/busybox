@@ -35,6 +35,12 @@
 //usage:	IF_LONG_OPTS(
 //usage:     "\n	--preserve-credentials	Don't touch uids or gids"
 //usage:     "\n	--clean-env	Reset host env and load container PATH/HOME/SHELL dynamically"
+//usage:     "\n	--push SRC DST	Copy host file (or '-' stdin) into container DST"
+//usage:     "\n	--pull SRC [DST] Copy container SRC to host file (or '-' stdout)"
+//usage:     "\n	--rm PATH...	Delete file(s) or directory(s) inside container"
+//usage:     "\n	--del PATH...	Alias for --rm"
+//usage:     "\n	--mv SRC DST	Move/rename SRC to DST inside container"
+//usage:     "\n	--rename SRC DST Alias for --mv"
 //usage:	)
 //usage:     "\n	-r[DIR]		Set root directory"
 //usage:     "\n	-w[DIR]		Set working directory"
@@ -88,6 +94,10 @@ enum {
 	OPT_list	= 1 << 15,
 	OPT_prescred	= (1 << 16) * ENABLE_LONG_OPTS,
 	OPT_cleanenv	= (1 << 17) * ENABLE_LONG_OPTS,
+	OPT_push	= (1 << 18) * ENABLE_LONG_OPTS,
+	OPT_pull	= (1 << 19) * ENABLE_LONG_OPTS,
+	OPT_rm		= (1 << 20) * ENABLE_LONG_OPTS,
+	OPT_mv		= (1 << 21) * ENABLE_LONG_OPTS,
 };
 enum {
 	NS_USR_POS = 0,
@@ -137,6 +147,12 @@ static const char nsenter_longopts[] ALIGN1 =
 	"list\0"			No_argument		"l"
 	"preserve-credentials\0"	No_argument		"\xff"
 	"clean-env\0"			No_argument		"\xfe"
+	"push\0"			No_argument		"\xfd"
+	"pull\0"			No_argument		"\xfc"
+	"rm\0"				No_argument		"\xfb"
+	"del\0"				No_argument		"\xfb"
+	"mv\0"				No_argument		"\xfa"
+	"rename\0"			No_argument		"\xfa"
 	;
 #endif
 
@@ -199,6 +215,7 @@ int nsenter_main(int argc UNUSED_PARAM, char **argv)
 	int target_pid = 0;
 	int uid = 0;
 	int gid = 0;
+	int host_xfer_fd = -1;
 	char *pid1_path = NULL, *pid1_container = NULL, *pid1_lang = NULL, *pid1_tz = NULL;
 
 	memset(ns_ctx_list, 0, sizeof(ns_ctx_list));
@@ -218,6 +235,31 @@ int nsenter_main(int argc UNUSED_PARAM, char **argv)
 
 	if (opts & OPT_list)
 		return bb_list_containers();
+
+	if ((!!(opts & OPT_push) + !!(opts & OPT_pull) + !!(opts & OPT_rm) + !!(opts & OPT_mv)) > 1)
+		bb_error_msg_and_die("--push, --pull, --rm/--del, and --mv/--rename are mutually exclusive");
+
+	if (opts & OPT_push) {
+		if (!argv[0] || !argv[1])
+			bb_show_usage();
+		host_xfer_fd = (strcmp(argv[0], "-") == 0)
+			? STDIN_FILENO
+			: xopen(argv[0], O_RDONLY);
+	} else if (opts & OPT_pull) {
+		const char *hdst;
+		if (!argv[0])
+			bb_show_usage();
+		hdst = argv[1] ? argv[1] : "-";
+		host_xfer_fd = (strcmp(hdst, "-") == 0)
+			? STDOUT_FILENO
+			: xopen3(hdst, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	} else if (opts & OPT_rm) {
+		if (!argv[0])
+			bb_show_usage();
+	} else if (opts & OPT_mv) {
+		if (!argv[0] || !argv[1])
+			bb_show_usage();
+	}
 
 	if (opts & OPT_container) {
 		if (!machine_name)
@@ -244,7 +286,7 @@ int nsenter_main(int argc UNUSED_PARAM, char **argv)
 		}
 	}
 
-	if (opts & OPT_cleanenv) {
+	if (!(opts & (OPT_push | OPT_pull | OPT_rm | OPT_mv)) && (opts & OPT_cleanenv)) {
 		pid1_path = bb_read_proc_env_var(target_pid, "PATH");
 		pid1_container = bb_read_proc_env_var(target_pid, "container");
 		pid1_lang = bb_read_proc_env_var(target_pid, "LANG");
@@ -323,7 +365,7 @@ int nsenter_main(int argc UNUSED_PARAM, char **argv)
 	 * explicitly requested by the user not to.
 	 * Use xfork() when mutating heap/environ under --clean-env.
 	 */
-	if (!(opts & OPT_nofork) && (opts & OPT_pid)) {
+	if (!(opts & (OPT_push | OPT_pull | OPT_rm | OPT_mv)) && !(opts & OPT_nofork) && (opts & OPT_pid)) {
 		pid_t pid = (opts & OPT_cleanenv) ? xfork() : xvfork();
 		if (pid > 0) {
 			/* Parent */
@@ -347,7 +389,7 @@ int nsenter_main(int argc UNUSED_PARAM, char **argv)
 	if (opts & OPT_setuid)
 		xsetuid(uid);
 
-	if (opts & OPT_cleanenv) {
+	if (!(opts & (OPT_push | OPT_pull | OPT_rm | OPT_mv)) && (opts & OPT_cleanenv)) {
 		bb_container_clean_env((uid_t)uid, pid1_path, pid1_container,
 				       pid1_lang, pid1_tz,
 				       ((opts & OPT_wd) && !wd_str));
@@ -355,6 +397,68 @@ int nsenter_main(int argc UNUSED_PARAM, char **argv)
 		free(pid1_container);
 		free(pid1_lang);
 		free(pid1_tz);
+	}
+
+	if (opts & (OPT_push | OPT_pull | OPT_rm | OPT_mv)) {
+		int rc = 0;
+		if (opts & OPT_push) {
+			struct stat st;
+			char *dst_alloc = NULL;
+			const char *dst_path = argv[1];
+			int cfd;
+			if (stat(dst_path, &st) == 0 && S_ISDIR(st.st_mode)) {
+				const char *base = (strcmp(argv[0], "-") == 0) ? "stdin" : bb_basename(argv[0]);
+				dst_alloc = xasprintf("%s/%s", dst_path, base);
+				dst_path = dst_alloc;
+			}
+			cfd = xopen3(dst_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+			if (bb_copyfd_eof(host_xfer_fd, cfd) < 0)
+				rc = 1;
+			close(cfd);
+			if (host_xfer_fd != STDIN_FILENO)
+				close(host_xfer_fd);
+			free(dst_alloc);
+		} else if (opts & OPT_pull) {
+			int cfd = xopen(argv[0], O_RDONLY);
+			if (bb_copyfd_eof(cfd, host_xfer_fd) < 0)
+				rc = 1;
+			close(cfd);
+			if (host_xfer_fd != STDOUT_FILENO)
+				close(host_xfer_fd);
+		} else if (opts & OPT_rm) {
+			int idx;
+			for (idx = 0; argv[idx]; idx++) {
+				if (remove_file(argv[idx], FILEUTILS_RECUR | FILEUTILS_FORCE) < 0)
+					rc = 1;
+			}
+		} else if (opts & OPT_mv) {
+			struct stat st;
+			char *dst_alloc = NULL;
+			const char *dst_path = argv[1];
+			if (stat(dst_path, &st) == 0 && S_ISDIR(st.st_mode)) {
+				dst_alloc = xasprintf("%s/%s", dst_path, bb_basename(argv[0]));
+				dst_path = dst_alloc;
+			}
+			if (rename(argv[0], dst_path) < 0) {
+				if (errno == EXDEV) {
+					int sfd = xopen(argv[0], O_RDONLY);
+					int dfd = xopen3(dst_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+					if (bb_copyfd_eof(sfd, dfd) < 0 || unlink(argv[0]) < 0)
+						rc = 1;
+					close(sfd);
+					close(dfd);
+				} else {
+					bb_perror_msg("rename(%s, %s)", argv[0], dst_path);
+					rc = 1;
+				}
+			}
+			free(dst_alloc);
+		}
+		free(pid1_path);
+		free(pid1_container);
+		free(pid1_lang);
+		free(pid1_tz);
+		return rc;
 	}
 
 	exec_prog_or_SHELL(argv);
