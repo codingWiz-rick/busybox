@@ -12,12 +12,14 @@ All applets compile into a standalone static musl binary for AArch64 target devi
 | :--- | :--- | :--- |
 | **1. Boot, Ramdisk & Filesystems** | `init_wrapper`, `aimg`, `dtc`, `simg2img`, `img2simg`, `mksquashfs`, `sqfstar`, `unsquashfs`, `sqfscat`, `tune2fs`, `resize2fs`, `fsck.f2fs` | PID 1 init wrapper, boot/super image patcher, Device Tree compiler, sparse conversion, SquashFS suite, and ext4/F2FS inspection & repair |
 | **2. ELF & Binary Tooling** | `fexec`, `readelf`, `patchelf`, `ksyms`, `nm`, `objdump`, `objcopy`, `size`, `ranlib`, `ar`, `addr2line`, `c++filt`, `strip`, `file` | In-memory binary execution, ELF dynamic patching, object/archive binutils, DWARF line resolution, and C++ demangling |
-| **3. Platform & SELinux** | `resetprop`, `getprop`, `setprop`, `run-as`, `sepolicy`, `getenforce`, `setenforce`, `selinuxenabled`, `sendevent`, `log`, `klog` | Shared-memory property engine, app UID switching, SELinux injector, input injection, and kernel ring buffer monitor |
+| **3. Platform & SELinux** | `resetprop`, `getprop`, `setprop`, `run-as`, `sepolicy`, `getenforce`, `setenforce`, `selinuxenabled`, `selinuxmon`, `procmon`, `sendevent`, `log`, `klog` | Shared-memory property engine, app UID switching, SELinux injector, AVC/process monitors, input injection, and kernel ring buffer monitor |
 | **4. Android Binder IPC** | `servicelist`, `binder_ping`, `binder_dump`, `binder_call` | Pure C `/dev/binder` service discovery, latency benchmarking, and typed RPC transactions |
-| **5. Networking & Debugging** | `adb` | Standalone Android Debug Bridge client with wireless debugging discovery |
+| **5. Networking & Debugging** | `adb`, `tailscale`, `ipmon`, `firewallmon`, `portsmon` | Standalone ADB client, Tailscale LocalAPI CLI, netlink IP/route monitor, idempotent iptables/ip6tables enforcer, and port-bind monitor |
 | **6. Hardware Bus & GPIO** | `i2c-tools` (`i2cdetect`, `i2cdump`, `i2cget`, `i2cset`, `i2ctransfer`), `gpio-tools` (`gpiodetect`, `gpioinfo`, `gpioget`, `gpioset`, `gpiomon`) | Linux I2C bus tools and character device GPIO controller suite |
 | **7. Display Switcher** | `displayswitch` (`fbswitch`, `fbtools`) | DRM/KMS and FBDEV graphics compositor lifecycle and display buffer manager |
 | **8. Mobile SoC Silicon Engine** | `socprobe` (`socreg`, `regprobe`, `pllprobe`) | In-memory Qualcomm SDM439/MSM8937 silicon database and live EL0 assembly register audit |
+| **9. Process Tracing & Userspace Virtualization** | `strace`, `fakeroot`, `faked`, `faketime`, `proot` | Multi-arch syscall tracer, static/preload fake root & IPC daemon, vDSO-safe time virtualization, and userspace chroot/bind-mount container runner |
+| **10. Containers & Event Monitors** | `nspawn`, `nsenter`, `fanotifyd` (`fanotify`), `fswatch`, `netlink` (`procevents`) | Linux namespace container runner & file-transfer enter, fanotify/inotify daemons, and generic kernel netlink/cn_proc listener |
 
 ---
 
@@ -399,6 +401,38 @@ busybox setenforce 0
 
 ---
 
+#### `selinuxmon`
+Pure event-driven (`epoll_wait(..., -1)`, zero polling) SELinux netlink and AVC denial monitor.
+
+* Listens on `NETLINK_SELINUX` (`SETENFORCE` / `POLICYLOAD`), `NETLINK_AUDIT` (`AUDIT_AVC` / `AUDIT_SELINUX_ERR`), and optional `/dev/kmsg` (`-k`).
+* `-E 0|1`: Enforce-lock — automatically restores `/sys/fs/selinux/enforce` on flip.
+* `-d`: Show enforced denials only (skip `permissive=1`).
+* `-s SCONT` / `-t TCONT` / `-c CLASS` / `-p COMM`: Filter AVC events by source/target context, class, or comm.
+* `-1` / `-j` / `-q`: Print current status and exit (`-1`), JSON-lines (`-j`), or quiet (`-q`), with `SELINUXMON_*` hook execution.
+
+```bash
+# Lock SELinux enforcing=0 and log AVC denials as JSON
+busybox selinuxmon -E 0 -k -j
+```
+
+---
+
+#### `procmon`
+Netlink process event monitor (`NETLINK_CONNECTOR` `CN_IDX_PROC`) & OOM immunity daemon.
+
+* `-p NAMES`: Comma-separated (or repeatable) process/applet names to grant OOM immunity.
+* `-C`: Auto-protect `busybox nspawn` supervisors and container PID 1.
+* `-O SCORE`: Write `SCORE` to `/proc/<pid>/oom_score_adj` (default: `-1000`).
+* `-k NAMES` / `-P PARENTS`: Watchdog to `SIGKILL` denied child processes (optionally scoped by parent comm).
+* `-e` / `-1` / `-j` / `-q`: Emit exit events (`-e`), initial `/proc` scan only (`-1`), JSON-lines (`-j`), and `PROCMON_*` hooks.
+
+```bash
+# Protect nspawn containers and named daemons with oom_score_adj=-1000
+busybox procmon -C -p tailscaled,nginx -q
+```
+
+---
+
 #### `sendevent`
 Direct Linux input event injector for testing touches, key presses, and hardware button events via `/dev/input/event*`.
 
@@ -550,6 +584,64 @@ busybox adb connect 192.168.1.50:5555
 # List connected devices and execute remote shell
 busybox adb devices -l
 busybox adb shell id
+```
+
+---
+
+#### `tailscale`
+Native C Tailscale CLI speaking `tailscaled` LocalAPI (`/localapi/v0/...`) over Unix domain sockets (`/data/tailscale/tailscaled.sock`, `/var/run/tailscale/tailscaled.sock`, or `--socket` / `TS_SOCKET`).
+
+* `up`: Connect to Tailscale (supports `--adb` TCP serve + iptables hardening, `--auth-key`, `--hostname`, etc.).
+* `down` / `logout`: Disconnect or expire current node key.
+* `status [--json] [--active] [--peers=false]`: Show `tailscaled` and peer status.
+* `ip [-1|-4|-6]`, `ping <host|ip>`, `serve [status|reset|--tcp <port> <dst>]`, `netcheck`, and `version [--daemon] [--json]`.
+
+```bash
+busybox tailscale status --active
+busybox tailscale ip -4
+```
+
+---
+
+#### `ipmon`
+Plug-and-play IPv4/IPv6 `NETLINK_ROUTE` change event monitor.
+
+* `-4` / `-6` / `-l` / `-r`: Filter IPv4, IPv6, link up/down (`-l`), or route (`-r`) events.
+* `-g` / `-D` / `-F` / `-S`: Global-scope only (`-g`), deduplicate (`-D`), flush stale routes/neighbors (`-F`), initial `RTM_GETADDR` sync (`-S`).
+* `-i IFACE` / `-H PROC` / `-u URL`: Interface filter, direct `SIGHUP` via `/proc` on `NEWADDR`, or native HTTP(S) GET trigger.
+* `-j` / `-1` / `-n COUNT`: JSON-lines output and `IPMON_*` hook execution.
+
+```bash
+# Reload nginx whenever a global IPv6 address changes on rmnet_data0
+busybox ipmon -6 -g -D -i rmnet_data0 -H nginx
+```
+
+---
+
+#### `firewallmon`
+Idempotent IPv4 (`iptables`) / IPv6 (`ip6tables`) INPUT firewall enforcer and `NETLINK_ROUTE` self-healing monitor.
+
+* `-4 PORTS` / `-6 PORTS`: Loopback-only TCP ports (defaults: `5555,80,443,8080,3001` IPv4; `5555,80,8080,3001` IPv6).
+* `-p PORT` / `-c N` / `-r RATE` / `-b BURST`: Rate-limit public IPv6 TCP port (default `443`, `25` conns/IP, `30/sec` SYN, burst `60`).
+* `-1` / `-d` / `-n` / `-i SECS` / `-j`: One-shot (`-1`), delete rules (`-d`), dry-run (`-n`), periodic verify (`-i`), JSON output (`-j`), and `FIREWALLMON_*` hooks.
+
+```bash
+# Enforce rules once or monitor netlink to self-heal against netd flushes
+busybox firewallmon -1
+busybox firewallmon -i 30 -q
+```
+
+---
+
+#### `portsmon`
+Pure event-driven (`epoll_wait(..., -1)`) kernel socket `bind()` / port monitor on `NETLINK_CONNECTOR` (`CN_IDX_PORTS=2`).
+
+* `-a PORTS`: Comma-separated allowed TCP/UDP ports.
+* `-K`: Automatically `SIGKILL` processes binding ports not in `-a PORTS`.
+* `-u` / `-p COMM` / `-j` / `-q`: Unauthorized-only (`-u`), process filter (`-p`), JSON output (`-j`), and `PORTSMON_*` hooks.
+
+```bash
+busybox portsmon -a 80,443,5555 -u -j
 ```
 
 ---
@@ -831,6 +923,159 @@ busybox socprobe pmu
 
 # Disassemble raw AArch64 machine instructions (with automatic SMC & PMU annotations)
 busybox socprobe disasm d5380000 d4000003 90000800 91000021 b9400000 d65f03c0
+```
+
+---
+
+### 9. Process Tracing & Userspace Virtualization
+
+#### `strace`
+Zero-dependency multi-architecture system call and signal tracer (`x86_64`, `aarch64`, `arm`, `i386`) with `strace-7.1`-derived syscall tables and category filters.
+
+* `-f`: Follow child processes and threads across `fork`, `vfork`, and `clone` (`[pid N]` prefixing).
+* `-p PID`: Attach to a running process.
+* `-s NUM`: Maximum string/byte-buffer length to print (default: `32`).
+* `-v`: Verbose dump of full structs and arrays.
+* `-e EXPR`: Filter syscalls by `trace=file,process,network,signal,desc,memory`, comma-separated syscall names, or `!` negation.
+* `-o FILE`: Write trace output to `FILE` instead of `stderr`.
+* **Rich Decoders**: `execve`/`execveat` `argv[]`, `read`/`write`/`pread64`/`pwrite64`/`sendto`/`recvfrom` byte dumps, `sockaddr` (`AF_INET`, `AF_INET6`, `AF_UNIX`, `AF_NETLINK`), `socket`/`socketpair`, `fcntl`, `kill`/`tgkill`, `wait4`, `ppoll`, `statx`, and `clone`, plus transparent signal forwarding (e.g., `SIGILL` ARMv8 CPUID probes).
+
+```bash
+# Trace file and network syscalls across forked children
+busybox strace -f -e trace=file,network /bin/sh -c 'ls /tmp'
+
+# Trace execve arguments and write buffers
+busybox strace -e execve,write /bin/echo hello
+```
+
+---
+
+#### `fakeroot` & `faked`
+Dual-mode fake root environment supporting both **100% static binaries** (via `ptrace`) and **classic dynamic `LD_PRELOAD`** (`faked` SysV IPC daemon, wire-compatible with GNU `fakeroot 1.37.2`).
+
+* **Default `ptrace` Mode** (no `.so` required; works on static `busybox-arm64` and dynamic binaries):
+  * Tracks per-process virtual `uid`/`euid`/`suid`/`fsuid` and `gid`/`egid`/`sgid`/`fsgid` across `fork`/`vfork`/`clone`.
+  * Maintains an in-memory `(dev, ino)` virtual ownership/mode/device database for `chown`, `lchown`, `fchown`, `fchownat`, `chmod`, `fchmod`, `fchmodat`, `mknod`, `mknodat`, `unlink`, `unlinkat`, and `rmdir`, patching `stat`, `lstat`, `fstat`, `newfstatat`, and `statx` results.
+* **Classic `LD_PRELOAD` + `faked` Mode**:
+  * `fakeroot -l /path/to/libfakeroot.so [--faked PATH] ...`: Spawns `faked` over SysV IPC (`msgget`/`msgsnd`/`msgrcv`) and sets `FAKEROOTKEY` + `LD_PRELOAD`.
+  * `faked [--debug] [--foreground] [--cleanup] [--key KEY] [--save-file FILE] [--load] [--unknown-is-real]`: Standalone SysV IPC daemon.
+* `-s FILE` / `-i FILE`: Save/load virtual `(dev, ino)` ownership database in GNU `fakeroot` format.
+* `-u`: Keep real `uid`/`gid` for unknown files instead of `0:0`.
+
+```bash
+# Static-safe ptrace fakeroot session with persistent state
+busybox fakeroot -s /tmp/fake.db sh -c 'chown 1000:2000 out.bin && chmod 4755 out.bin'
+busybox fakeroot -i /tmp/fake.db stat -c '%u:%g %a' out.bin
+```
+
+---
+
+#### `faketime`
+System clock virtualization across `clock_gettime`, `gettimeofday`, and `time` without root privileges.
+
+* **Default `ptrace` Mode** (works on static and dynamic binaries): Strips `AT_SYSINFO_EHDR` from the tracee stack `auxv` on `PTRACE_EVENT_EXEC` so libc falls back from vDSO to syscalls, enabling interception of `CLOCK_REALTIME`, `CLOCK_REALTIME_COARSE`, `CLOCK_MONOTONIC`, `gettimeofday`, and `time` across multi-threaded/forked children.
+* **`LD_PRELOAD` Mode (`-l LIB`)**: Sets `FAKETIME` and `LD_PRELOAD` for `libfaketime.so`.
+* **Timestamp Formats**: Absolute (`'2008-12-24 08:15:42'`), ticking absolute (`'@2008-12-24 08:15:42'`), relative offsets (`'+365d'`, `'-2h'`, `'+30m'`, `'+1.5y'`), speed scaling (`'x10'`), `-f` / `--freeze`, `--exclude-monotonic`, and `-p PID`.
+
+```bash
+# Run command with frozen historical clock
+busybox faketime -f '2015-05-01 12:00:00' date
+
+# Run command 365 days in the future
+busybox faketime '+365d' date
+```
+
+---
+
+#### `proot`
+Userspace `ptrace` `chroot`, bind-mount, and container execution engine requiring **no root privileges** (`CAP_SYS_CHROOT` / `CAP_SYS_ADMIN` not needed).
+
+* `-r PATH` / `--rootfs=PATH`: Set guest root directory and translate all path-taking syscalls (`openat`, `newfstatat`, `statx`, `faccessat`, `readlinkat`, `mkdirat`, `unlinkat`, `renameat*`, `execve`, `execveat`, `chdir`, `getcwd`, etc.).
+* `-b SRC[:DST]` / `--bind=SRC[:DST]`: Virtual bind mounts (longest guest-prefix match wins).
+* `-w PATH` / `--pwd=PATH`: Set initial working directory inside guest.
+* `-0` / `-i UID:GID`: Emulate root (`0:0`) or custom `UID:GID` in `get*id` calls.
+* `-k VER`: Override `uname().release`.
+* `-q CMD`: Execute foreign-architecture guest binaries under QEMU user-mode emulator.
+* **Dynamic Container Support**: Resolves guest symlinks (`pr_resolve_guest_symlinks`) so absolute symlinks stay confined to the guest rootfs, translates `#!` shebangs, redirects ELF `PT_INTERP` through the guest dynamic linker (`ld.so --argv0 ...`), and provisions standard Linux `PATH` when entering a `-r` rootfs from Android.
+
+```bash
+# Run a dynamic Debian Bookworm container on Android without root
+busybox proot -r /data/local/tmp/debian-bookworm -b /dev -b /proc -0 -w /root /bin/sh -c 'id; cat /etc/os-release'
+```
+
+---
+
+### 10. Containers & Event Monitors
+
+#### `nspawn`
+Minimal native Linux namespace container runner using kernel `clone`/`unshare`, cgroup2 machine discovery, overlayfs ephemeral snapshots, `pivot_root` (with `chroot` fallback), and PTY proxy.
+
+* `-D PATH`: Container rootfs directory; `-b` boots `systemd`/init; `-a` runs PID 1 reaper + payload.
+* `-x` / `-r` / `-U` / `--private-network`: Ephemeral overlayfs (`-x`), read-only root (`-r`), userns UID/GID mapping (`-U`), isolated network.
+* `-M NAME` / `--enter=NAME` / `--list`: Register machine state, enter running container namespaces by name, or list running containers.
+* `-u USER` / `-C DIR` / `-E VAR[=VAL]` / `--bind[-ro]=SRC[:DST]` / `--tmpfs=DST` / `-P` / `-q`.
+
+```bash
+# Boot container or enter a running container by machine name
+busybox nspawn -D /data/local/tmp/debian-bookworm -M debian -b
+busybox nspawn --enter debian /bin/bash
+```
+
+---
+
+#### `nsenter` (Container-Enhanced)
+Standard namespace enter utility extended with dynamic cgroup2 container targeting, clean environment loading, and host↔container file operations.
+
+* `-t PID` or `-M NAME` (`auto` supported) or `-C NAME` (shortcut for `-M NAME -a -r -w --clean-env`): Target PID or running container by machine name.
+* `-l`: List running containers.
+* `--clean-env`: Reset host environment and load container `PATH`/`HOME`/`SHELL`.
+* `--push SRC DST` / `--pull SRC [DST]` / `--rm PATH...` / `--mv SRC DST`: Transfer or manage files inside a running container.
+
+```bash
+# Enter running container with clean environment or copy files in/out
+busybox nsenter -C debian /bin/bash
+busybox nsenter -M debian --push ./app /tmp/app
+```
+
+---
+
+#### `fanotifyd` (alias: `fanotify`)
+Kernel `fanotify` daemon monitoring mounts (`-m`), filesystems (`-f`), or directories (`-c`/`-d`) and reporting events with originating `PID`.
+
+* `-p`: Auto-respond `FAN_ALLOW` to permission events; `-u`: request unlimited queue/marks; `-n COUNT`: exit after `COUNT` events.
+* Supports mask letters `a` (access), `m` (modify), `w` (close-write), `0` (close-nowrite), `o` (open), `x` (open-exec), `c`, `d`, `A`, `O`, `X`.
+
+```bash
+busybox fanotifyd -m - - /data:mw
+```
+
+---
+
+#### `fswatch`
+Plug-and-play recursive `inotify` directory watcher with configurable debounce coalescing (`-d MS`, default `500`).
+
+* `-w DIR` (repeatable), `-r` (recursive including new subdirs), `-b` (`MS_BIND` self-isolation).
+* `-H PROC`: Send `SIGHUP` directly via `/proc` on settled change.
+* `-u URL`: Native HTTP/HTTPS GET trigger (`{path}`, `{file}`, `{dir}`, `{event}`).
+* `-j` / `-1` / `-n COUNT`: JSON-lines output and `FSWATCH_*` hook execution.
+
+```bash
+busybox fswatch -r -d 300 -H nginx /etc/nginx
+```
+
+---
+
+#### `netlink` (alias: `procevents`)
+Generic kernel netlink socket monitor listening on `uevent`, `proc` (`NETLINK_CONNECTOR CN_IDX_PROC`), `route`, `audit`, `netfilter`, `generic`, `selinux`, `sock_diag`, `xfrm`, `connector`, `nflog`, `iscsi`, or `crypto`.
+
+* `-p PROTO`: Protocol name or number (default: `uevent`; `procevents` defaults to `proc`).
+* `-g GROUPS` / `-G GRP,...`: Multicast group bitmask or comma-separated group IDs (`>31` supported).
+* `-x` / `-b KB` / `-n COUNT`: Hex-dump binary payloads, set socket receive buffer, or exit after `COUNT` messages.
+
+```bash
+# Monitor kernel process fork/exec/exit events or rtnetlink messages
+busybox procevents -n 20
+busybox netlink -p route -G 1,5
 ```
 
 ---
