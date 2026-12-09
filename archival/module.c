@@ -2637,13 +2637,41 @@ static int resolve_init_wrapper_binary(const char *explicit_wrapper, char *out_p
 	return -1;
 }
 
+static bool is_cpio_init_wrapper_node(const cpio_node_t *node, const void *wrap_data, size_t wrap_sz)
+{
+	static const char bb_marker[] = "BusyBox Universal First-Stage Init Wrapper";
+	static const char standalone_marker[] = "kroot-init: Executing ";
+	const uint8_t *buf;
+	size_t sz;
+
+	if (!node || !node->data || S_ISLNK(node->mode))
+		return false;
+
+	buf = (const uint8_t *)node->data;
+	sz = (size_t)node->filesize;
+	if (sz == 0)
+		return false;
+
+	if (wrap_data && wrap_sz > 0 && sz == wrap_sz && memcmp(buf, wrap_data, wrap_sz) == 0)
+		return true;
+
+	if (sz >= sizeof(bb_marker) - 1 && memmem(buf, sz, bb_marker, sizeof(bb_marker) - 1) != NULL)
+		return true;
+
+	if (sz < 262144U && sz >= sizeof(standalone_marker) - 1 &&
+	    memmem(buf, sz, standalone_marker, sizeof(standalone_marker) - 1) != NULL)
+		return true;
+
+	return false;
+}
+
 static int cpio_install_init_wrapper(cpio_node_t **head_ptr, const char *wrapper_path)
 {
 	size_t wrap_sz = 0;
 	void *wrap_data;
-	cpio_node_t *curr;
-	cpio_node_t *init_node = NULL;
-	cpio_node_t *real_node = NULL;
+	cpio_node_t *init_node;
+	cpio_node_t *real_node;
+	cpio_node_t *sys_init_node;
 	cpio_node_t *new_init;
 
 	wrap_data = magiskboot_read_file(wrapper_path, &wrap_sz);
@@ -2653,21 +2681,41 @@ static int cpio_install_init_wrapper(cpio_node_t **head_ptr, const char *wrapper
 		return -1;
 	}
 
-	for (curr = *head_ptr; curr; curr = curr->next) {
-		if (strcmp(curr->name, "init") == 0)
-			init_node = curr;
-		else if (strcmp(curr->name, "init.real") == 0)
-			real_node = curr;
+	init_node = cpio_find_node(*head_ptr, "init");
+	real_node = cpio_find_node(*head_ptr, "init.real");
+	sys_init_node = cpio_find_node(*head_ptr, "system/bin/init");
+
+	/* Guard against corrupted /init.real pointing to busybox/init_wrapper (PID 1 infinite exec loop) */
+	if (real_node && is_cpio_init_wrapper_node(real_node, wrap_data, wrap_sz)) {
+		printf("[!] Detected recursive init_wrapper at /init.real (%u bytes); purging corrupted entry\n",
+		       real_node->filesize);
+		cpio_rm_file(head_ptr, "init.real");
+		real_node = NULL;
 	}
 
 	/* Preserve original /init (file or symlink -> /system/bin/init) as /init.real */
 	if (init_node && !real_node) {
-		free(init_node->name);
-		init_node->name = xstrdup("init.real");
-		printf("[+] Preserved original /init -> /init.real (mode=0%o, %u bytes)\n",
-		       init_node->mode, init_node->filesize);
+		if (!is_cpio_init_wrapper_node(init_node, wrap_data, wrap_sz)) {
+			free(init_node->name);
+			init_node->name = xstrdup("init.real");
+			real_node = init_node;
+			printf("[+] Preserved original /init -> /init.real (mode=0%o, %u bytes)\n",
+			       init_node->mode, init_node->filesize);
+		} else {
+			printf("[!] Existing /init is already init_wrapper without /init.real; refusing self-wrap\n");
+			cpio_rm_file(head_ptr, "init");
+		}
 	} else if (init_node) {
 		cpio_rm_file(head_ptr, "init");
+	}
+
+	/* Recover /init.real -> /system/bin/init symlink when system/bin/init is present in ramdisk */
+	if (!real_node && sys_init_node) {
+		static const char sys_init_tgt[] = "/system/bin/init";
+		cpio_set_file(head_ptr, "init.real", 0120750,
+			      xstrdup(sys_init_tgt), (uint32_t)(sizeof(sys_init_tgt) - 1));
+		printf("[+] Restored /init.real -> %s (mode=0120750, %zu bytes)\n",
+		       sys_init_tgt, sizeof(sys_init_tgt) - 1);
 	}
 
 	new_init = xzalloc(sizeof(*new_init));

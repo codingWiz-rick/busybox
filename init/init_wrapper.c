@@ -777,20 +777,106 @@ static void run_module_pipeline(const char *cmdline)
 	}
 }
 
+static bool buf_contains_bytes(const char *haystack, size_t hay_len, const char *needle, size_t needle_len)
+{
+	size_t i;
+
+	if (!haystack || !needle || needle_len == 0 || hay_len < needle_len)
+		return false;
+
+	for (i = 0; i <= hay_len - needle_len; i++) {
+		if (haystack[i] == needle[0] && memcmp(haystack + i, needle, needle_len) == 0)
+			return true;
+	}
+	return false;
+}
+
+static bool is_self_init_wrapper(const char *path)
+{
+	static const char bb_marker[] = "BusyBox Universal First-Stage Init Wrapper";
+	static const char standalone_marker[] = "kroot-init: Executing ";
+	struct stat st_self, st_cand;
+	char buf[4096 + 64];
+	size_t carry = 0, total = 0;
+	int fd;
+
+	if (!path || !path[0])
+		return true;
+
+	if (lstat(path, &st_cand) == 0 && S_ISLNK(st_cand.st_mode)) {
+		char target[PATH_MAX];
+		ssize_t ln = readlink(path, target, sizeof(target) - 1);
+		if (ln > 0) {
+			target[ln] = '\0';
+			if (strcmp(target, "/init") == 0 || strcmp(target, path) == 0)
+				return true;
+			return false;
+		}
+	}
+
+	if (stat(path, &st_cand) != 0)
+		return false;
+
+	if (stat("/proc/self/exe", &st_self) == 0 &&
+	    st_self.st_dev == st_cand.st_dev && st_self.st_ino == st_cand.st_ino)
+		return true;
+
+	if (strcmp(path, "/init") != 0 && stat("/init", &st_self) == 0 &&
+	    st_self.st_dev == st_cand.st_dev && st_self.st_ino == st_cand.st_ino)
+		return true;
+
+	if (!S_ISREG(st_cand.st_mode))
+		return false;
+
+	fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return false;
+
+	/* Stream up to 8 MB cleanly with sliding overlap window to avoid large allocations */
+	while (total < (8U * 1024U * 1024U)) {
+		ssize_t nr = read(fd, buf + carry, 4096);
+		size_t avail;
+
+		if (nr <= 0)
+			break;
+		avail = carry + (size_t)nr;
+		total += (size_t)nr;
+
+		if (buf_contains_bytes(buf, avail, bb_marker, sizeof(bb_marker) - 1) ||
+		    buf_contains_bytes(buf, avail, standalone_marker, sizeof(standalone_marker) - 1)) {
+			close(fd);
+			return true;
+		}
+
+		carry = (avail >= 64) ? 64 : avail;
+		if (carry > 0)
+			memmove(buf, buf + avail - carry, carry);
+	}
+
+	close(fd);
+	return false;
+}
+
 static const char *resolve_real_init(const char *cmdline)
 {
 	static char custom_target[128];
 	if (cmdline_get_val(cmdline, "early_init.target", custom_target, sizeof(custom_target))) {
-		if (access(custom_target, X_OK) == 0) {
+		if (access(custom_target, X_OK) == 0 && !is_self_init_wrapper(custom_target)) {
 			return custom_target;
 		}
 	}
 
-	if (access(DEFAULT_REAL_INIT, X_OK) == 0) return DEFAULT_REAL_INIT;
-	if (access(FALLBACK_SYSTEM_INIT, X_OK) == 0) return FALLBACK_SYSTEM_INIT;
-	if (access(FALLBACK_ORIG_INIT, X_OK) == 0) return FALLBACK_ORIG_INIT;
+	if (access(DEFAULT_REAL_INIT, X_OK) == 0) {
+		if (!is_self_init_wrapper(DEFAULT_REAL_INIT))
+			return DEFAULT_REAL_INIT;
+		kmsg_puts(TAG_WARN, "Skipping recursive /init.real (points to init_wrapper), falling back to /system/bin/init");
+	}
+	if (access(FALLBACK_SYSTEM_INIT, X_OK) == 0 && !is_self_init_wrapper(FALLBACK_SYSTEM_INIT))
+		return FALLBACK_SYSTEM_INIT;
+	if (access(FALLBACK_ORIG_INIT, X_OK) == 0 && !is_self_init_wrapper(FALLBACK_ORIG_INIT))
+		return FALLBACK_ORIG_INIT;
 
-	return DEFAULT_REAL_INIT;
+	return FALLBACK_SYSTEM_INIT;
 }
 
 #define STAGE_TARGET_DIR "/data/system/kroot"
