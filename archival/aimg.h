@@ -736,6 +736,7 @@ struct module_layout_probe {
 	size_t build_id_off;
 	size_t header_len;
 	bool   has_btf;
+	bool   has_exact_mod_size; /* True when mod_size comes from BTF or kernel size-check cmp */
 	bool   has_mod_memory; /* Linux 6.4+ struct module_memory mem[7] */
 	bool   has_cfi_check;  /* CONFIG_CFI_CLANG (+8 bytes before init) */
 	bool   has_bpf_events; /* CONFIG_BPF_EVENTS (+16 bytes before exit) */

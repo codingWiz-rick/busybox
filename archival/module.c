@@ -246,6 +246,33 @@ static inline bool kroot_elf_decode_blr_auth(uint32_t insn, int *rn, bool *use_b
 	return false;
 }
 
+static inline bool kroot_elf_decode_ret_or_epilogue(uint32_t insn)
+{
+	/* RET [Xn], RETAA/RETAB, AUTIASP, AUTIBSP */
+	return ((insn & 0xfffffc1fU) == 0xd65f0000U) ||
+	       ((insn & 0xfffffbffU) == 0xd65f0bffU) ||
+	       insn == 0xd50323bfU ||
+	       insn == 0xd50323ffU;
+}
+
+static inline bool kroot_elf_decode_mrs_sp_el0(uint32_t insn, int *rt)
+{
+	if ((insn & 0xffffffe0U) == 0xd5384100U) {
+		if (rt) *rt = (int)(insn & 0x1fU);
+		return true;
+	}
+	return false;
+}
+
+static inline bool kroot_elf_is_list_entry_sub8(uint32_t insn, int rn)
+{
+	int rd = (int)(insn & 0x1fU);
+	int src = (int)((insn >> 5) & 0x1fU);
+
+	/* SUB/SUBS Xd, Xn, #8 converting &mod->list (mod + 8) back to struct module * */
+	return ((insn & 0xdffffc00U) == 0xd1002000U) && src == rn && rd != rn && rd != 31;
+}
+
 /*
  * Dynamic BTF (BPF Type Format) Kernel Introspection Engine
  */
@@ -379,6 +406,7 @@ static int parse_module_layout_from_btf(const uint8_t *btf_raw, size_t btf_size,
 				}
 				if (out->mod_size > 0 && out->init_off > 0) {
 					out->has_btf = true;
+					out->has_exact_mod_size = true;
 					out->found = true;
 					classify_module_layout_probe(out, btf_raw, btf_size);
 					return 0;
@@ -524,7 +552,23 @@ static void classify_module_layout_probe(struct module_layout_probe *out, const 
 		if (out->mod_size > 0) out->found = true;
 	}
 
-	if (out->exit_off > 0 && out->mod_size > 0 && out->exit_off >= out->mod_size) {
+	/*
+	 * Never inflate an authoritative sizeof(struct module) (from BTF or the
+	 * kernel's .gnu.linkonce.this_module size-check cmp) from a heuristic
+	 * offset probe; reject out-of-bounds heuristic offsets instead.
+	 */
+	if (out->has_exact_mod_size && out->mod_size > 0) {
+		if (out->init_off >= out->mod_size) {
+			fprintf(stderr, "[!] Rejecting out-of-bounds init_off=%zu (exact mod_size=%zu)\n",
+			        out->init_off, out->mod_size);
+			out->init_off = 0;
+		}
+		if (out->exit_off >= out->mod_size) {
+			fprintf(stderr, "[!] Rejecting out-of-bounds exit_off=%zu (exact mod_size=%zu)\n",
+			        out->exit_off, out->mod_size);
+			out->exit_off = 0;
+		}
+	} else if (out->exit_off > 0 && out->mod_size > 0 && out->exit_off >= out->mod_size) {
 		out->mod_size = (out->exit_off + 127) & ~63ULL;
 	}
 
@@ -727,6 +771,7 @@ static int probe_module_layout_from_kernel_image(const uint8_t *data, size_t siz
 								if (kroot_elf_decode_cmp_imm(c_insn, &c_rn, &c_imm, &c_64) &&
 								    c_imm >= 256 && c_imm <= 8192) {
 									out->mod_size = (size_t)c_imm;
+									out->has_exact_mod_size = true;
 									out->found = true;
 									printf("    • [Silicon] sizeof(struct module) : %zu bytes (0x%zx) at image offset 0x%zx\n",
 									       out->mod_size, out->mod_size, c_pc);
@@ -799,12 +844,49 @@ static int probe_module_layout_from_kernel_image(const uint8_t *data, size_t siz
 		if (out->exit_off == 0 && off >= 512 && off <= 1800 &&
 		    (out->init_off == 0 || off >= out->init_off + 256)) {
 			int target_reg = rt0;
-			size_t k;
+			int sp_rt = -1;
+			bool is_sp_el0_load = false;
+			bool is_list_base = false;
+			size_t adj_off = off;
+			size_t p, k;
+
+			/* Reject task_struct/stack_canary loads anchored at SP_EL0 (current). */
+			for (p = 1; p <= 2 && i >= p * 4; p++) {
+				uint32_t wp = *(const uint32_t *)(data + i - p * 4);
+				if (kroot_elf_decode_mrs_sp_el0(wp, &sp_rt) && sp_rt == rn0) {
+					is_sp_el0_load = true;
+					break;
+				}
+			}
+			if (is_sp_el0_load)
+				continue;
+
+			/*
+			 * Clang/GCC may walk mod->list (&mod->list == mod + 8) and recover
+			 * struct module * via SUB(S) Xd, Xn, #8 before calling mod->exit().
+			 */
+			for (p = 1; p <= 64 && i >= p * 4; p++) {
+				uint32_t wp = *(const uint32_t *)(data + i - p * 4);
+				if (kroot_elf_is_list_entry_sub8(wp, rn0)) {
+					is_list_base = true;
+					break;
+				}
+			}
+			if (is_list_base)
+				adj_off = off + 8;
+
+			if (out->has_exact_mod_size && out->mod_size > 0 && adj_off >= out->mod_size)
+				continue;
+
 			for (k = 1; k <= 32 && i + (k + 1) * 4 <= limit; k++) {
 				uint32_t wk = *(const uint32_t *)(data + i + k * 4);
 				int blr_rn = -1;
 				bool is_blr = false;
 				bool use_b_key, use_zero;
+
+				/* Never walk across a function epilogue into an unrelated block. */
+				if (kroot_elf_decode_ret_or_epilogue(wk))
+					break;
 
 				if (kroot_elf_decode_blr(wk, &blr_rn) && blr_rn == target_reg) {
 					is_blr = true;
@@ -823,16 +905,19 @@ static int probe_module_layout_from_kernel_image(const uint8_t *data, size_t siz
 					size_t m;
 					for (m = k + 1; m <= k + 24 && i + (m + 1) * 4 <= limit; m++) {
 						uint32_t wm = *(const uint32_t *)(data + i + m * 4);
+						if (kroot_elf_decode_ret_or_epilogue(wm))
+							break;
 						if (wm == 0x52800041U) { /* mov w1, #2 */
 							is_delete_mod = true;
 							break;
 						}
 					}
 					if (is_delete_mod) {
-						out->exit_off = off;
+						out->exit_off = adj_off;
 						out->found = true;
-						printf("    • [Silicon] offsetof(exit)      : %zu (0x%zx) at image offset 0x%zx (rn=x%d, BLR X%d) [delete_module]\n",
-						       out->exit_off, out->exit_off, i, rn0, blr_rn);
+						printf("    • [Silicon] offsetof(exit)      : %zu (0x%zx) at image offset 0x%zx (rn=x%d%s, BLR X%d) [delete_module]\n",
+						       out->exit_off, out->exit_off, i, rn0,
+						       is_list_base ? ", +8 list_entry" : "", blr_rn);
 						break;
 					}
 				}
@@ -1839,11 +1924,16 @@ static int patch_this_module_relocations(struct elf64_ctx *ctx, const char *file
 		}
 
 		if (found_init_rela && target_init_off > 0 && init_rela.r_offset != target_init_off) {
-			printf("[+] Adapting init_module relocation: 0x%lx -> 0x%lx (Dynamic BTF ABI)\n",
-			       (unsigned long)init_rela.r_offset, (unsigned long)target_init_off);
-			init_rela.r_offset = target_init_off;
-			elf64_update_rela(ctx, rela_sec_idx, init_rela_idx, &init_rela);
-			patched++;
+			if (target_mod_size == 0 || target_init_off < target_mod_size) {
+				printf("[+] Adapting init_module relocation: 0x%lx -> 0x%lx (Dynamic BTF ABI)\n",
+				       (unsigned long)init_rela.r_offset, (unsigned long)target_init_off);
+				init_rela.r_offset = target_init_off;
+				elf64_update_rela(ctx, rela_sec_idx, init_rela_idx, &init_rela);
+				patched++;
+			} else {
+				fprintf(stderr, "[!] Refusing out-of-bounds init_module relocation 0x%zx >= mod_size 0x%zx\n",
+				        target_init_off, target_mod_size);
+			}
 		}
 
 		if (found_cleanup_rela) {
