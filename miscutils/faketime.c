@@ -325,7 +325,7 @@ static int ft_parse_ts(const char *s, struct ft_spec *spec, int adv_fmt)
 	struct tm tm;
 	int tick_from = 0;
 	double mult = 1.0;
-	char *sp;
+	const char *sp;
 
 	memset(spec, 0, sizeof(*spec));
 	spec->rate = 1.0;

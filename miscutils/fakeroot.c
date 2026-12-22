@@ -759,9 +759,16 @@ static int resolve_tracee_path(pid_t pid, int dirfd, unsigned long user_path,
 	if (n < 0)
 		return -1;
 	base[n] = '\0';
-	if ((size_t)n + 1 + strlen(rel) >= out_sz)
-		return -1;
-	snprintf(out, out_sz, "%s/%s", base, rel);
+	{
+		size_t blen = (size_t)n;
+		size_t rlen = strlen(rel);
+
+		if (blen + 1 + rlen >= out_sz)
+			return -1;
+		memcpy(out, base, blen);
+		out[blen] = '/';
+		memcpy(out + blen + 1, rel, rlen + 1);
+	}
 	return 0;
 }
 
