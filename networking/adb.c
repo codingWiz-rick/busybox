@@ -354,10 +354,25 @@ static X509 *adb_generate_x509_cert(EVP_PKEY *pkey, const char *device_name)
 	X509_gmtime_adj(X509_get_notAfter(cert), 60 * 60 * 24 * 365 * 20); /* 20 years */
 	X509_set_pubkey(cert, pkey);
 
-	name = X509_get_subject_name(cert);
+	/*
+	 * Build the name explicitly: OpenSSL 3.4+ returns the certificate's
+	 * subject as const, while X509_NAME_add_entry_by_txt() needs a mutable
+	 * name.  A fresh X509_NAME keeps ownership clear and avoids casting
+	 * away const.
+	 */
+	name = X509_NAME_new();
 	cn = (device_name && device_name[0]) ? device_name : "busybox-adb";
-	X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC, (const unsigned char *)cn, -1, -1, 0);
-	X509_set_issuer_name(cert, name);
+	if (!name ||
+	    !X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC,
+					(const unsigned char *)cn, -1, -1, 0) ||
+	    !X509_set_subject_name(cert, name) ||
+	    !X509_set_issuer_name(cert, name)) {
+		if (name)
+			X509_NAME_free(name);
+		X509_free(cert);
+		return NULL;
+	}
+	X509_NAME_free(name);
 
 	if (!X509_sign(cert, pkey, EVP_sha256())) {
 		X509_free(cert);
