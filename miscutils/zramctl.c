@@ -47,7 +47,7 @@
 //usage:     "\n	    --reset-mem-used	Reset peak mem_used_max counter"
 //usage:     "\n	    --backing-dev PATH	Backing block device for writeback"
 //usage:     "\n	    --recomp-algo SPEC	Recompression algorithm spec"
-//usage:     "\n	    --wb-limit SIZE	Writeback limit (bytes/suffix or pages)"
+//usage:     "\n	    --wb-limit SIZE	Writeback limit (4K pages, or bytes/suffix)"
 //usage:     "\n	    --wb-limit-enable B	Enable (1) or disable (0) writeback limit"
 //usage:     "\n\nRuntime control:"
 //usage:     "\n	    --compact		Trigger memory compaction"
@@ -351,28 +351,41 @@ static unsigned long long zram_get_memtotal_bytes(void)
 	return kb * 1024ULL;
 }
 
+/* Largest finite double with headroom below ULLONG_MAX for +/-0.5 rounding. */
+#define ZRAM_SIZE_D_MAX 18446744073709549568.0
+
 /* Parse byte size with K/M/G/T/P suffixes or percentage (e.g. "50%") of MemTotal. */
 static int zram_parse_size(const char *s, unsigned long long *out)
 {
 	char *end = NULL;
 	double val;
 	double mult = 1.0;
+	double bytes;
 
 	if (!s || !*s)
 		return -1;
 	errno = 0;
 	val = strtod(s, &end);
-	if (errno != 0 || end == s || val < 0.0)
+	/* Also rejects NaN/inf: comparisons with NaN are false. */
+	if (errno != 0 || end == s || !(val >= 0.0) || val >= ZRAM_SIZE_D_MAX)
 		return -1;
 	while (*end == ' ' || *end == '\t')
 		end++;
 	if (*end == '%') {
 		unsigned long long mem = zram_get_memtotal_bytes();
+		end++;
+		while (*end == ' ' || *end == '\t')
+			end++;
+		if (*end != '\0')
+			return -1;
 		if (mem == 0) {
 			bb_error_msg("cannot read MemTotal from /proc/meminfo");
 			return -1;
 		}
-		*out = (unsigned long long)((double)mem * (val / 100.0));
+		bytes = (double)mem * (val / 100.0);
+		if (!(bytes >= 0.0) || bytes >= ZRAM_SIZE_D_MAX)
+			return -1;
+		*out = (unsigned long long)bytes;
 		/* Page-align down to 4096 bytes. */
 		*out &= ~4095ULL;
 		return 0;
@@ -386,7 +399,80 @@ static int zram_parse_size(const char *s, unsigned long long *out)
 	case 'p':  case 'P': mult = 1024.0 * 1024.0 * 1024.0 * 1024.0 * 1024.0; break;
 	default: return -1;
 	}
-	*out = (unsigned long long)(val * mult + 0.5);
+	end++;
+	while (*end == ' ' || *end == '\t')
+		end++;
+	if (*end != '\0')
+		return -1;
+	bytes = val * mult;
+	if (!(bytes >= 0.0) || bytes >= ZRAM_SIZE_D_MAX)
+		return -1;
+	*out = (unsigned long long)(bytes + 0.5);
+	return 0;
+}
+
+/*
+ * Parse --wb-limit.  The kernel writeback_limit sysfs attribute is expressed
+ * in 4KB page units (see Documentation/admin-guide/blockdev/zram.rst).  A
+ * bare integer means that many 4KB pages; a value with a suffix (or B/%)
+ * means bytes and is rounded down to 4096-byte pages.  The result is kept in
+ * bytes so --count can split it evenly and configure divides by 4096.
+ */
+static int zram_parse_wb_limit(const char *s, unsigned long long *bytes_out)
+{
+	char *end = NULL;
+	unsigned long long pages;
+	double val;
+
+	if (!s || !*s)
+		return -1;
+	errno = 0;
+	val = strtod(s, &end);
+	if (errno != 0 || end == s || !(val >= 0.0) || val >= ZRAM_SIZE_D_MAX)
+		return -1;
+	while (*end == ' ' || *end == '\t')
+		end++;
+	if (*end == '\0') {
+		/* Bare page count: must be a non-negative integer. */
+		end = NULL;
+		errno = 0;
+		pages = strtoull(s, &end, 10);
+		if (errno != 0 || end == s || pages > (~0ULL) / 4096ULL)
+			return -1;
+		while (*end == ' ' || *end == '\t')
+			end++;
+		if (*end != '\0')
+			return -1;
+		*bytes_out = pages * 4096ULL;
+		return 0;
+	}
+	if (zram_parse_size(s, bytes_out) != 0)
+		return -1;
+	*bytes_out &= ~4095ULL;
+	if (val > 0.0 && *bytes_out == 0)
+		return -1; /* nonzero byte size rounded down to zero pages */
+	return 0;
+}
+
+static int zram_parse_watch_sec(const char *s, double *out)
+{
+	char *end = NULL;
+	double v;
+
+	if (!s || !*s)
+		return -1;
+	errno = 0;
+	v = strtod(s, &end);
+	/* Reject NaN/inf and non-positive values. */
+	if (errno != 0 || end == s || !(v > 0.0) || v > 86400.0)
+		return -1;
+	while (*end == ' ' || *end == '\t')
+		end++;
+	if (*end != '\0')
+		return -1;
+	if (v < 0.1)
+		v = 0.1;
+	*out = v;
 	return 0;
 }
 
@@ -937,8 +1023,8 @@ static int zram_configure_device(int id, const struct zram_opts *o)
 			ret = -1;
 	}
 	if (o->has_wb_limit) {
-		unsigned long long pages = (o->wb_limit >= 4096ULL) ? (o->wb_limit / 4096ULL) : o->wb_limit;
-		snprintf(numbuf, sizeof(numbuf), "%llu", pages);
+		/* Kernel attribute is in 4KB units; stored value is bytes. */
+		snprintf(numbuf, sizeof(numbuf), "%llu", o->wb_limit / 4096ULL);
 		if (zram_write_sysfs(id, "writeback_limit", numbuf) != 0)
 			ret = -1;
 		if (zram_write_sysfs(id, "writeback_limit_enable", "1") != 0)
@@ -1407,7 +1493,7 @@ static int zram_load_config(const char *path, struct zram_opts *o, bool *has_act
 		} else if (strcmp(key, "recomp_algo") == 0 || strcmp(key, "recomp_algorithm") == 0) {
 			o->recomp_algo = vdup; *has_action = true;
 		} else if (strcmp(key, "wb_limit") == 0 || strcmp(key, "writeback_limit") == 0) {
-			if (zram_parse_size(vdup, &o->wb_limit) != 0) {
+			if (zram_parse_wb_limit(vdup, &o->wb_limit) != 0) {
 				bb_error_msg("%s:%d: invalid wb_limit '%s'", path, lineno, vdup);
 				fclose(fp);
 				return -1;
@@ -1561,7 +1647,7 @@ int zramctl_main(int argc, char **argv)
 		case OPT_BACKING_DEV: o.backing_dev = optarg; has_action = true; break;
 		case OPT_RECOMP_ALGO: o.recomp_algo = optarg; has_action = true; break;
 		case OPT_WB_LIMIT:
-			if (zram_parse_size(optarg, &o.wb_limit) != 0) {
+			if (zram_parse_wb_limit(optarg, &o.wb_limit) != 0) {
 				bb_error_msg("invalid wb-limit: %s", optarg);
 				return 1;
 			}
@@ -1593,8 +1679,10 @@ int zramctl_main(int argc, char **argv)
 		case OPT_WATCH:
 			o.watch = true;
 			if (optarg) {
-				o.watch_sec = strtod(optarg, NULL);
-				if (o.watch_sec < 0.1) o.watch_sec = 0.1;
+				if (zram_parse_watch_sec(optarg, &o.watch_sec) != 0) {
+					bb_error_msg("invalid --watch interval: %s", optarg);
+					return 1;
+				}
 			}
 			break;
 		case OPT_JSON: o.json = true; break;
@@ -1625,12 +1713,17 @@ int zramctl_main(int argc, char **argv)
 		}
 	}
 
-	/* Support --watch SEC as separate positional number if not using --watch=SEC. */
-	if (o.watch && argc == 1 && argv[0][0] >= '0' && argv[0][0] <= '9' &&
-	    zram_parse_dev_id(argv[0]) < 0) {
-		o.watch_sec = strtod(argv[0], NULL);
-		if (o.watch_sec < 0.1) o.watch_sec = 0.1;
-		argc = 0;
+	/* Optional --watch argument does not consume a following positional on
+	 * getopt_long(optional_argument), so accept "zramctl --watch 2 zram0".
+	 * Numeric-leading positionals are the interval; use zramN/DEV for a
+	 * bare device id when both forms could apply. */
+	if (o.watch && argc >= 1 && argv[0][0] >= '0' && argv[0][0] <= '9') {
+		if (zram_parse_watch_sec(argv[0], &o.watch_sec) != 0) {
+			bb_error_msg("invalid --watch interval: %s", argv[0]);
+			return 1;
+		}
+		argc--;
+		argv++;
 	}
 
 	/* Kernel feature check mode. */

@@ -60,7 +60,6 @@
 #include <time.h>
 #include <unistd.h>
 
-#define PSTORE_MAX_LINES     16384
 #define PSTORE_MAX_FRAMES    64
 #define PSTORE_MAX_REGS      64
 #define PSTORE_MAX_EVENTS    16
@@ -942,8 +941,11 @@ static void ps_decode_pstate(uint64_t v, char *out, size_t outsz, bool *el1t_out
 		 (v & (1ULL << 12)) ? " SSBS" : "",
 		 (v & (1ULL << 21)) ? " SS" : "",
 		 (v & (1ULL << 20)) ? " IL" : "");
-	if (btype && strlen(out) + 12 < outsz)
-		strncat(out, btype_s[btype], outsz - strlen(out) - 1);
+	if (btype) {
+		size_t cur = strlen(out);
+		if (cur < outsz)
+			snprintf(out + cur, outsz - cur, "%s", btype_s[btype]);
+	}
 }
 
 static const char *ps_arm64_fsc_str(unsigned int fsc)
@@ -1416,6 +1418,8 @@ static bool ps_decode_x86_insn(const uint8_t *b, int n, struct ps_event *ev)
 		int rm  = (modrm & 7) | ((rex & 1) ? 8 : 0);
 		int base = rm;
 		bool rip_rel = false;
+		bool no_base = false, has_index = false;
+		int index_reg = 0, scale = 0;
 		int64_t disp = 0;
 
 		if (mod == 3) return false; /* register-only */
@@ -1425,9 +1429,24 @@ static bool ps_decode_x86_insn(const uint8_t *b, int n, struct ps_event *ev)
 			if (p >= n) return false;
 			sib = b[p++];
 			base = (sib & 7) | ((rex & 1) ? 8 : 0);
+			scale = (sib >> 6) & 3;
+			/* Index field 4 means "no index" unless REX.X extends it. */
+			if (((sib >> 3) & 7) != 4 || (rex & 2)) {
+				has_index = true;
+				index_reg = ((sib >> 3) & 7) | ((rex & 2) ? 8 : 0);
+			}
+			/* mod=0, base=5 selects disp32 with no base register. */
+			if (mod == 0 && (sib & 7) == 5)
+				no_base = true;
 		}
 		if (mod == 0 && (rm & 7) == 5) {
 			rip_rel = true;
+			if (p + 4 <= n) {
+				int32_t d;
+				memcpy(&d, b + p, 4);
+				disp = d;
+			}
+		} else if (mod == 0 && no_base) {
 			if (p + 4 <= n) {
 				int32_t d;
 				memcpy(&d, b + p, 4);
@@ -1441,9 +1460,17 @@ static bool ps_decode_x86_insn(const uint8_t *b, int n, struct ps_event *ev)
 			disp = d;
 		}
 		{
-			const char *bname = rip_rel ? "RIP" : ps_x86_rname(base);
+			char eabuf[96];
+			const char *bname = rip_rel ? "RIP" : (no_base ? "abs" : ps_x86_rname(base));
 			const char *rname = has_imm ? "imm" : ps_x86_rname(reg);
 			const char *mnem = has_0f ? ((op == 0xb6 || op == 0xb7) ? "movzx" : "movsx") : "mov";
+			size_t el;
+
+			snprintf(eabuf, sizeof(eabuf), "%s", bname);
+			el = strlen(eabuf);
+			if (has_index && el < sizeof(eabuf))
+				snprintf(eabuf + el, sizeof(eabuf) - el, "+%s*%d",
+					 ps_x86_rname(index_reg), 1 << scale);
 			snprintf(ev->insn_base_reg, sizeof(ev->insn_base_reg), "%s", bname);
 			if (!has_imm)
 				snprintf(ev->insn_dest_reg, sizeof(ev->insn_dest_reg), "%s", rname);
@@ -1453,13 +1480,13 @@ static bool ps_decode_x86_insn(const uint8_t *b, int n, struct ps_event *ev)
 			ev->insn_is_write = is_store ? 1 : 0;
 			if (is_store)
 				snprintf(ev->insn_str, sizeof(ev->insn_str),
-					 "%s [%s%s0x%llx], %s (%dB)", mnem, bname,
+					 "%s [%s%s0x%llx], %s (%dB)", mnem, eabuf,
 					 disp < 0 ? "-" : "+",
 					 (unsigned long long)(disp < 0 ? -disp : disp),
 					 rname, width);
 			else
 				snprintf(ev->insn_str, sizeof(ev->insn_str),
-					 "%s %s, [%s%s0x%llx] (%dB)", mnem, rname, bname,
+					 "%s %s, [%s%s0x%llx] (%dB)", mnem, rname, eabuf,
 					 disp < 0 ? "-" : "+",
 					 (unsigned long long)(disp < 0 ? -disp : disp),
 					 width);
@@ -2487,13 +2514,18 @@ static size_t ps_discover_files(struct ps_file *out, size_t max_out)
 	return n;
 }
 
-static size_t ps_load_stream(FILE *fp, char **lines, size_t max_lines)
+static void ps_load_stream(FILE *fp, char ***lines_p, size_t *n_p, size_t *cap_p)
 {
-	char buf[1024];
-	size_t n = 0;
-	while (fgets(buf, sizeof(buf), fp) && n < max_lines)
-		lines[n++] = xstrdup(ps_trim(buf));
-	return n;
+	char *line;
+
+	while ((line = xmalloc_fgetline(fp)) != NULL) {
+		if (*n_p == *cap_p) {
+			*cap_p = *cap_p ? *cap_p * 2 : 256;
+			*lines_p = xrealloc(*lines_p, *cap_p * sizeof(char *));
+		}
+		(*lines_p)[(*n_p)++] = xstrdup(ps_trim(line));
+		free(line);
+	}
 }
 
 /* ---- Rendering ---- */
@@ -2767,7 +2799,7 @@ int pstore_main(int argc, char **argv)
 	struct ps_file files[PSTORE_MAX_FILES];
 	struct ps_report *rep;
 	char **lines;
-	size_t nfiles = 0, nlines = 0, i;
+	size_t nfiles = 0, nlines = 0, linecap = 0, i;
 	int opt;
 
 	memset(&o, 0, sizeof(o));
@@ -2806,13 +2838,13 @@ int pstore_main(int argc, char **argv)
 	}
 
 	rep = (struct ps_report *)xzalloc(sizeof(*rep));
-	lines = (char **)xmalloc(PSTORE_MAX_LINES * sizeof(char *));
+	lines = NULL;
 
 	if (argc > optind) {
 		const char *arg = argv[optind];
 		if (strcmp(arg, "-") == 0) {
 			ps_set(rep->source, sizeof(rep->source), "<stdin>");
-			nlines = ps_load_stream(stdin, lines, PSTORE_MAX_LINES);
+			ps_load_stream(stdin, &lines, &nlines, &linecap);
 		} else {
 			struct stat st;
 			if (stat(arg, &st) != 0) {
@@ -2836,9 +2868,9 @@ int pstore_main(int argc, char **argv)
 					closedir(d);
 				}
 				if (ndf > 1) qsort(df, ndf, sizeof(*df), ps_cmp_file);
-				for (i = 0; i < ndf && nlines < PSTORE_MAX_LINES; i++) {
+				for (i = 0; i < ndf; i++) {
 					FILE *fp = fopen(df[i].path, "r");
-					if (fp) { nlines += ps_load_stream(fp, lines + nlines, PSTORE_MAX_LINES - nlines); fclose(fp); }
+					if (fp) { ps_load_stream(fp, &lines, &nlines, &linecap); fclose(fp); }
 				}
 			} else {
 				FILE *fp = fopen(arg, "r");
@@ -2847,7 +2879,7 @@ int pstore_main(int argc, char **argv)
 					free(lines); free(rep);
 					return 1;
 				}
-				nlines = ps_load_stream(fp, lines, PSTORE_MAX_LINES);
+				ps_load_stream(fp, &lines, &nlines, &linecap);
 				fclose(fp);
 			}
 		}
@@ -2861,7 +2893,7 @@ int pstore_main(int argc, char **argv)
 		snprintf(rep->source, sizeof(rep->source), "%.*s", (int)(sizeof(rep->source) - 1), files[0].path);
 		{
 			FILE *fp = fopen(files[0].path, "r");
-			if (fp) { nlines = ps_load_stream(fp, lines, PSTORE_MAX_LINES); fclose(fp); }
+			if (fp) { ps_load_stream(fp, &lines, &nlines, &linecap); fclose(fp); }
 		}
 	}
 

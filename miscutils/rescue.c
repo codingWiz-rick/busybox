@@ -483,9 +483,17 @@ static int rescue_score_iface(const struct rescue_iface *ifc, int prefer)
 static bool rescue_parse_mac(const char *s, unsigned char mac[6])
 {
 	unsigned int b[6];
-	int i;
-	if (sscanf(s, "%x:%x:%x:%x:%x:%x",
-		   &b[0], &b[1], &b[2], &b[3], &b[4], &b[5]) != 6)
+	int i, n = 0;
+
+	if (sscanf(s, "%x:%x:%x:%x:%x:%x%n",
+		   &b[0], &b[1], &b[2], &b[3], &b[4], &b[5], &n) != 6)
+		return false;
+	while (s[n] == ' ' || s[n] == '\t')
+		n++;
+	for (i = 0; i < 6; i++)
+		if (b[i] > 0xffU)
+			return false;
+	if (s[n] != '\0')
 		return false;
 	for (i = 0; i < 6; i++)
 		mac[i] = (unsigned char)b[i];
@@ -1669,18 +1677,27 @@ static bool rescue_parse_http_url(const char *url, char *host, size_t hostsz,
 	return (host[0] != '\0');
 }
 
+static long long rescue_mono_ms(void)
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (long long)ts.tv_sec * 1000LL + ts.tv_nsec / 1000000L;
+}
+
 static void rescue_http_probe(const char *url, int timeout_ms, struct rescue_http_result *out)
 {
 	char host[128], port[16], path[256], req[512], resp[1024];
 	struct addrinfo hints, *res = NULL, *ai;
 	int fd = -1;
-	ssize_t n;
+	long long deadline;
 
 	memset(out, 0, sizeof(*out));
 	out->state = HTTP_FAILED;
 
 	if (!rescue_parse_http_url(url, host, sizeof(host), port, sizeof(port), path, sizeof(path)))
 		return;
+	if (timeout_ms < 0)
+		timeout_ms = 0;
 
 	memset(&hints, 0, sizeof(hints));
 	hints.ai_family = AF_UNSPEC;
@@ -1688,9 +1705,10 @@ static void rescue_http_probe(const char *url, int timeout_ms, struct rescue_htt
 	if (getaddrinfo(host, port, &hints, &res) != 0)
 		return;
 
+	deadline = rescue_mono_ms() + timeout_ms;
 	for (ai = res; ai; ai = ai->ai_next) {
 		struct pollfd pfd;
-		int fl, err = 0;
+		int fl, err = 0, left;
 		socklen_t elen = sizeof(err);
 		fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
 		if (fd < 0) continue;
@@ -1699,9 +1717,11 @@ static void rescue_http_probe(const char *url, int timeout_ms, struct rescue_htt
 		if (connect(fd, ai->ai_addr, ai->ai_addrlen) == 0)
 			break;
 		if (errno == EINPROGRESS) {
+			left = (int)(deadline - rescue_mono_ms());
+			if (left < 0) left = 0;
 			pfd.fd = fd;
 			pfd.events = POLLOUT;
-			if (poll(&pfd, 1, timeout_ms) > 0 &&
+			if (poll(&pfd, 1, left) > 0 &&
 			    getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &elen) == 0 && err == 0)
 				break;
 		}
@@ -1716,16 +1736,53 @@ static void rescue_http_probe(const char *url, int timeout_ms, struct rescue_htt
 		int rlen = snprintf(req, sizeof(req),
 				    "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: busybox-rescue/1.0\r\nConnection: close\r\n\r\n",
 				    path, host);
-		if (rlen > 0 && write(fd, req, (size_t)rlen) > 0) {
+		if (rlen > 0 && (size_t)rlen < sizeof(req)) {
+			size_t sent = 0, total = (size_t)rlen;
 			struct pollfd pfd;
 			pfd.fd = fd;
-			pfd.events = POLLIN;
-			if (poll(&pfd, 1, timeout_ms) > 0) {
-				n = read(fd, resp, sizeof(resp) - 1);
-				if (n > 0) {
+
+			while (sent < total) {
+				ssize_t w = write(fd, req + sent, total - sent);
+				if (w > 0) {
+					sent += (size_t)w;
+					continue;
+				}
+				if (w < 0 && errno == EINTR)
+					continue;
+				if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+					int left = (int)(deadline - rescue_mono_ms());
+					if (left <= 0 || poll(&pfd, 1, left) <= 0)
+						break;
+					continue;
+				}
+				break;
+			}
+			if (sent == total) {
+				size_t got = 0;
+				pfd.events = POLLIN;
+				while (got < sizeof(resp) - 1) {
+					int left = (int)(deadline - rescue_mono_ms());
+					ssize_t r;
+					if (left < 0) left = 0;
+					if (poll(&pfd, 1, left) <= 0)
+						break;
+					r = read(fd, resp + got, sizeof(resp) - 1 - got);
+					if (r > 0) {
+						got += (size_t)r;
+						resp[got] = '\0';
+						if (strstr(resp, "\r\n\r\n"))
+							break;
+						continue;
+					}
+					if (r < 0 && errno == EINTR)
+						continue;
+					if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+						continue;
+					break;
+				}
+				if (got > 0) {
 					int code = 0;
 					char *loc;
-					resp[n] = '\0';
 					if (sscanf(resp, "HTTP/%*d.%*d %d", &code) == 1) {
 						out->status_code = code;
 						loc = strcasestr(resp, "\r\nLocation:");

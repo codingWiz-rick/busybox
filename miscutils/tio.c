@@ -1333,6 +1333,21 @@ static void tio_set_raw_stdin(void)
 
 /* ---- Sockets (-S unix:PATH | inet:PORT | inet6:PORT) ---- */
 
+static int tio_parse_socket_port(const char *s, uint16_t *out)
+{
+	char *end = NULL;
+	unsigned long v;
+
+	if (!s || !*s)
+		return -1;
+	errno = 0;
+	v = strtoul(s, &end, 10);
+	if (errno != 0 || end == s || *end != '\0' || v < 1 || v > 65535)
+		return -1;
+	*out = (uint16_t)v;
+	return 0;
+}
+
 static int tio_socket_open(const char *spec)
 {
 	int fd = -1, yes = 1;
@@ -1341,16 +1356,42 @@ static int tio_socket_open(const char *spec)
 
 	if (strncmp(spec, "unix:", 5) == 0) {
 		struct sockaddr_un addr;
+		struct stat st;
 		const char *path = spec + 5;
+
+		if (!*path || strlen(path) >= sizeof(addr.sun_path)) {
+			tio_err("Invalid unix socket path '%s'", path);
+			return -1;
+		}
+		if (lstat(path, &st) == 0) {
+			/* Never unlink a regular file or symlink the user did not
+			 * identify as a stale socket. */
+			if (!S_ISSOCK(st.st_mode)) {
+				tio_err("Refusing to replace non-socket path %s", path);
+				return -1;
+			}
+			if (unlink(path) < 0) {
+				tio_err("Cannot remove stale unix socket %s: %s", path, strerror(errno));
+				return -1;
+			}
+		} else if (errno != ENOENT) {
+			tio_err("Cannot inspect unix socket %s: %s", path, strerror(errno));
+			return -1;
+		}
 		fd = socket(AF_UNIX, SOCK_STREAM, 0);
 		if (fd < 0) return -1;
-		unlink(path);
 		memset(&addr, 0, sizeof(addr));
 		addr.sun_family = AF_UNIX;
 		snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", path);
-		if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0 || listen(fd, 1) < 0) {
+		if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
 			tio_warn("Cannot bind unix socket %s: %s", path, strerror(errno));
 			close(fd);
+			return -1;
+		}
+		if (listen(fd, 1) < 0) {
+			tio_warn("Cannot listen on unix socket %s: %s", path, strerror(errno));
+			close(fd);
+			unlink(path);
 			return -1;
 		}
 		tio_msg("Listening on unix socket %s", path);
@@ -1358,38 +1399,46 @@ static int tio_socket_open(const char *spec)
 	}
 	if (strncmp(spec, "inet:", 5) == 0) {
 		struct sockaddr_in addr;
-		int port = atoi(spec + 5);
+		uint16_t port;
+		if (tio_parse_socket_port(spec + 5, &port) != 0) {
+			tio_err("Invalid TCP port '%s' (use 1..65535)", spec + 5);
+			return -1;
+		}
 		fd = socket(AF_INET, SOCK_STREAM, 0);
 		if (fd < 0) return -1;
 		setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
 		memset(&addr, 0, sizeof(addr));
 		addr.sin_family = AF_INET;
 		addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-		addr.sin_port = htons((uint16_t)port);
+		addr.sin_port = htons(port);
 		if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0 || listen(fd, 1) < 0) {
-			tio_warn("Cannot bind inet socket port %d: %s", port, strerror(errno));
+			tio_warn("Cannot bind inet socket port %u: %s", port, strerror(errno));
 			close(fd);
 			return -1;
 		}
-		tio_msg("Listening on TCP port %d", port);
+		tio_msg("Listening on TCP port %u", port);
 		return fd;
 	}
 	if (strncmp(spec, "inet6:", 6) == 0) {
 		struct sockaddr_in6 addr;
-		int port = atoi(spec + 6);
+		uint16_t port;
+		if (tio_parse_socket_port(spec + 6, &port) != 0) {
+			tio_err("Invalid TCPv6 port '%s' (use 1..65535)", spec + 6);
+			return -1;
+		}
 		fd = socket(AF_INET6, SOCK_STREAM, 0);
 		if (fd < 0) return -1;
 		setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
 		memset(&addr, 0, sizeof(addr));
 		addr.sin6_family = AF_INET6;
 		addr.sin6_addr = in6addr_loopback;
-		addr.sin6_port = htons((uint16_t)port);
+		addr.sin6_port = htons(port);
 		if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0 || listen(fd, 1) < 0) {
-			tio_warn("Cannot bind inet6 socket port %d: %s", port, strerror(errno));
+			tio_warn("Cannot bind inet6 socket port %u: %s", port, strerror(errno));
 			close(fd);
 			return -1;
 		}
-		tio_msg("Listening on TCPv6 port %d", port);
+		tio_msg("Listening on TCPv6 port %u", port);
 		return fd;
 	}
 	tio_err("Invalid socket specification '%s' (use unix:PATH, inet:PORT, or inet6:PORT)", spec);
@@ -1398,11 +1447,26 @@ static int tio_socket_open(const char *spec)
 
 static void tio_socket_broadcast(const void *buf, size_t len)
 {
-	if (g_tio.sock_client_fd >= 0 && len > 0) {
-		if (write(g_tio.sock_client_fd, buf, len) < 0 && errno != EAGAIN) {
-			close(g_tio.sock_client_fd);
-			g_tio.sock_client_fd = -1;
+	const unsigned char *p = (const unsigned char *)buf;
+	size_t off = 0;
+
+	if (g_tio.sock_client_fd < 0 || len == 0)
+		return;
+	while (off < len) {
+		ssize_t w = write(g_tio.sock_client_fd, p + off, len - off);
+		if (w < 0) {
+			if (errno == EINTR)
+				continue;
+			/* EAGAIN or a dead client must not stall the serial loop. */
+			break;
 		}
+		if (w == 0)
+			break;
+		off += (size_t)w;
+	}
+	if (off != len) {
+		close(g_tio.sock_client_fd);
+		g_tio.sock_client_fd = -1;
 	}
 }
 
@@ -1465,6 +1529,10 @@ static int tio_write_all(int fd, const void *buf, size_t len)
 			if (errno == EINTR) continue;
 			return -1;
 		}
+		if (w == 0) {
+			errno = EIO;
+			return -1;
+		}
 		p += w;
 		len -= (size_t)w;
 		g_tio.tx_bytes += (unsigned long long)w;
@@ -1488,13 +1556,27 @@ static int tio_send_xmodem_1k(int sio, const char *path, bool ymodem)
 		if (f >= 0) close(f);
 		return -1;
 	}
+	if (!S_ISREG(st.st_mode)) {
+		tio_warn("Not a regular file: '%s'", path);
+		close(f);
+		return -1;
+	}
 	if (st.st_size > 0) {
-		data = (uint8_t *)xmalloc((size_t)st.st_size);
-		if (read(f, data, (size_t)st.st_size) != st.st_size) {
-			tio_warn("Read failed for '%s'", path);
-			free(data);
-			close(f);
-			return -1;
+		size_t total = (size_t)st.st_size;
+		size_t got = 0;
+
+		data = (uint8_t *)xmalloc(total);
+		while (got < total) {
+			ssize_t r = read(f, data + got, total - got);
+			if (r < 0 && errno == EINTR)
+				continue;
+			if (r <= 0) {
+				tio_warn("Read failed for '%s'", path);
+				free(data);
+				close(f);
+				return -1;
+			}
+			got += (size_t)r;
 		}
 	}
 	close(f);
@@ -1528,11 +1610,11 @@ static int tio_send_xmodem_1k(int sio, const char *path, bool ymodem)
 		snprintf(pcopy, sizeof(pcopy), "%s", path);
 		bname = bb_basename(pcopy);
 		blen = strlen(bname);
-		if (blen < sizeof(hdr.data) - 16) {
-			memcpy(hdr.data, bname, blen);
-			snprintf((char *)hdr.data + blen + 1, sizeof(hdr.data) - blen - 1,
-				 "%lld", (long long)st.st_size);
-		}
+		if (blen > sizeof(hdr.data) - 16)
+			blen = sizeof(hdr.data) - 16;
+		memcpy(hdr.data, bname, blen);
+		snprintf((char *)hdr.data + blen + 1, sizeof(hdr.data) - blen - 1,
+			 "%lld", (long long)st.st_size);
 		crc = tio_crc16(hdr.data, sizeof(hdr.data));
 		hdr.crc_hi = (uint8_t)(crc >> 8);
 		hdr.crc_lo = (uint8_t)crc;
@@ -2076,6 +2158,9 @@ static int tio_session_loop(int tty_fd)
 		if (idx_srv >= 0 && (pfds[idx_srv].revents & POLLIN)) {
 			int cfd = accept(g_tio.sock_listen_fd, NULL, NULL);
 			if (cfd >= 0) {
+				int fl = fcntl(cfd, F_GETFL, 0);
+				if (fl >= 0)
+					fcntl(cfd, F_SETFL, fl | O_NONBLOCK);
 				if (g_tio.sock_client_fd >= 0)
 					close(g_tio.sock_client_fd);
 				g_tio.sock_client_fd = cfd;
