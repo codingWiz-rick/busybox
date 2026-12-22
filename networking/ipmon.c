@@ -23,7 +23,7 @@
 //kbuild:lib-$(CONFIG_IPMON) += ipmon.o
 
 //usage:#define ipmon_trivial_usage
-//usage:       "[-46lrgj1DFS] [-i IFACE] [-n COUNT] [-b KB] [-H PROC] [-u URL] [PROG ARGS...]"
+//usage:       "[-46lrgj1DFRS] [-i IFACE] [-n COUNT] [-b KB] [-H PROC] [-u URL] [PROG ARGS...]"
 //usage:#define ipmon_full_usage "\n\n"
 //usage:       "Monitor IPv4/IPv6 netlink change events (plug-and-play).\n"
 //usage:     "\nOptions:"
@@ -34,6 +34,7 @@
 //usage:     "\n	-g		Global-scope addresses only (skip link-local/host)"
 //usage:     "\n	-D		Deduplicate consecutive identical NEWADDR IPs"
 //usage:     "\n	-F		Flush stale route/neighbor caches & deprecated IPs on addr change"
+//usage:     "\n	-R		Publish the interface's stable global address, not the event address"
 //usage:     "\n	-S		Sync existing addresses on startup via RTM_GETADDR dump"
 //usage:     "\n	-i IFACE	Filter by interface name"
 //usage:     "\n	-H PROC		Send SIGHUP directly to PROC via /proc on NEWADDR (e.g. -H nginx)"
@@ -52,6 +53,7 @@
 
 #include <arpa/inet.h>
 #include <dirent.h>
+#include <ifaddrs.h>
 #include <linux/netlink.h>
 #include <linux/rtnetlink.h>
 #include <net/if.h>
@@ -86,6 +88,123 @@ static const char *family_name(uint8_t fam)
 	if (fam == AF_INET)  return "ipv4";
 	if (fam == AF_INET6) return "ipv6";
 	return "other";
+}
+
+/*
+ * Address flags from include/uapi/linux/if_addr.h as reported by
+ * /proc/net/if_inet6.  Privacy addresses (RFC 4941) rotate every few hours,
+ * so they must never be published as the interface's service address.
+ */
+#define IPMON_IFA_F_TEMPORARY   0x01
+#define IPMON_IFA_F_DADFAILED  0x08
+#define IPMON_IFA_F_DEPRECATED 0x20
+#define IPMON_IFA_F_TENTATIVE  0x40
+#define IPMON_IFA_F_PERMANENT  0x80
+
+static bool parse_hex128(const char *hex, uint8_t out[16])
+{
+	int i;
+
+	if (strlen(hex) != 32)
+		return false;
+	for (i = 0; i < 16; i++) {
+		char byte[3] = { hex[i * 2], hex[i * 2 + 1], '\0' };
+		char *end;
+		unsigned long v = strtoul(byte, &end, 16);
+
+		if (*end)
+			return false;
+		out[i] = (uint8_t)v;
+	}
+	return true;
+}
+
+/*
+ * iface_stable_addr - Pick the preferred global address owned by @iface
+ * @iface: Interface name taken from the netlink event
+ * @family: AF_INET or AF_INET6
+ * @out: Destination buffer
+ * @out_sz: Destination capacity
+ *
+ * IPv6: reads /proc/net/if_inet6 - the same kernel table "ip -6 addr" renders -
+ * and rejects temporary (RFC 4941 privacy), deprecated, tentative and
+ * DAD-failed entries, preferring IFA_F_PERMANENT.  IPv4 has no such flags, so
+ * getifaddrs() returns the first address of the interface.
+ *
+ * Return: true when a stable address was selected.
+ */
+static bool iface_stable_addr(const char *iface, uint8_t family,
+			      char *out, size_t out_sz)
+{
+	if (!iface || !out || out_sz == 0)
+		return false;
+
+	if (family == AF_INET6) {
+		FILE *f = fopen("/proc/net/if_inet6", "r");
+		char line[128];
+		unsigned best = 0;
+
+		if (!f)
+			return false;
+		while (fgets(line, sizeof(line), f)) {
+			char hex[40], name[IF_NAMESIZE + 1], cand[INET6_ADDRSTRLEN];
+			unsigned idx, plen, scope, flags, score;
+			uint8_t bin[16];
+
+			if (sscanf(line, "%39s %x %x %x %x %16s",
+				   hex, &idx, &plen, &scope, &flags, name) != 6)
+				continue;
+			if (strcmp(name, iface) != 0 || scope != RT_SCOPE_UNIVERSE)
+				continue;
+			if (flags & (IPMON_IFA_F_TEMPORARY | IPMON_IFA_F_DADFAILED |
+				     IPMON_IFA_F_DEPRECATED | IPMON_IFA_F_TENTATIVE))
+				continue;
+			score = (flags & IPMON_IFA_F_PERMANENT) ? 2 : 1;
+			if (score <= best)
+				continue;
+			if (!parse_hex128(hex, bin) ||
+			    !inet_ntop(AF_INET6, bin, cand, sizeof(cand)))
+				continue;
+			snprintf(out, out_sz, "%s", cand);
+			best = score;
+		}
+		fclose(f);
+		return best > 0;
+	}
+
+	if (family == AF_INET) {
+		struct ifaddrs *list = NULL, *ifa;
+		bool found = false;
+
+		if (getifaddrs(&list) != 0)
+			return false;
+		for (ifa = list; ifa; ifa = ifa->ifa_next) {
+			const struct sockaddr_in *sin;
+			uint32_t ip;
+
+			if (!ifa->ifa_addr || ifa->ifa_addr->sa_family != AF_INET ||
+			    strcmp(ifa->ifa_name, iface) != 0)
+				continue;
+			if (!(ifa->ifa_flags & IFF_UP))
+				continue;
+			sin = (const struct sockaddr_in *)ifa->ifa_addr;
+			ip = ntohl(sin->sin_addr.s_addr);
+			/* Skip loopback, unset and IPv4 link-local addresses:
+			 * -R is meant to publish the interface's stable global address. */
+			if ((ip & 0xff000000u) == 0x7f000000u ||
+			    (ip & 0xffff0000u) == 0xa9fe0000u ||
+			    (ip & 0xffff0000u) == 0x00000000u)
+				continue;
+			if (inet_ntop(AF_INET, &sin->sin_addr, out, out_sz)) {
+				found = true;
+				break;
+			}
+		}
+		freeifaddrs(list);
+		return found;
+	}
+
+	return false;
 }
 
 /* Resolve interface index to name: try libc if_indextoname(), then fall back
@@ -641,6 +760,7 @@ int ipmon_main(int argc, char **argv)
 {
 	int want_v4 = 0, want_v6 = 0, want_link = 0, want_route = 0;
 	int global_only = 0, json_mode = 0, dedup = 0, flush_caches = 0, sync_init = 0;
+	int resolve_iface = 0;
 	long max_count = 0;
 	int rcvbuf_kb = 256;
 	const char *filter_iface = NULL;
@@ -656,7 +776,7 @@ int ipmon_main(int argc, char **argv)
 	int opt;
 	char **prog_argv;
 
-	while ((opt = getopt(argc, argv, "+46lrgj1DFSi:n:b:H:u:")) != -1) {
+	while ((opt = getopt(argc, argv, "+46lrgj1DFRSi:n:b:H:u:")) != -1) {
 		switch (opt) {
 		case '4': want_v4 = 1; break;
 		case '6': want_v6 = 1; break;
@@ -667,6 +787,7 @@ int ipmon_main(int argc, char **argv)
 		case '1': max_count = 1; break;
 		case 'D': dedup = 1; break;
 		case 'F': flush_caches = 1; break;
+		case 'R': resolve_iface = 1; break;
 		case 'S': sync_init = 1; break;
 		case 'i': filter_iface = optarg; break;
 		case 'H': sighup_proc = optarg; break;
@@ -778,6 +899,21 @@ int ipmon_main(int argc, char **argv)
 					continue;
 				if (!addr_ptr || !inet_ntop(ifa->ifa_family, addr_ptr, addr_str, sizeof(addr_str)))
 					continue;
+
+				/*
+				 * -R: publish the interface's stable global address
+				 * instead of the address carried by this event.  The
+				 * kernel emits events for rotating privacy addresses
+				 * too, and those must never reach the URL hook.
+				 */
+				if (resolve_iface) {
+					char stable[INET6_ADDRSTRLEN];
+
+					if (!iface_stable_addr(ifname, ifa->ifa_family,
+							       stable, sizeof(stable)))
+						continue;
+					snprintf(addr_str, sizeof(addr_str), "%s", stable);
+				}
 
 				if (dedup) {
 					char *last = (ifa->ifa_family == AF_INET) ? last_v4 : last_v6;
