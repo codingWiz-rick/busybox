@@ -1,0 +1,1268 @@
+[    1.747211] early-init: Found XZ module '/kroot.ko.xz', decompressing into RAM...
+[    1.794544] early-init: Decompressed '/kroot.ko.xz' (1669760 bytes in RAM, valid ELF). Loading via in-memory memfd...
+[    1.795848] kroot: no symbol version for module_layout
+[    1.795857] kroot: loading out-of-tree module taints kernel.
+[    1.813022] [kroot][main] ====================================================
+[    1.813028] [kroot][main] kroot 2.3.295 initializing (ARM64 Universal Root & VFS)
+[    1.813032] [kroot][main] Built with compiler: Higgs-Gluon Clang 24.0.0git (Higgs-Gluon Clang (Zen 3+ 2-Tier PGO))
+[    1.813036] [kroot][main] Compiled against kernel headers: 7.1.0-4k-g9fb882e31c31 (Dec  7 2026 16:56:49)
+[    1.813038] [kroot][main] kroot is the sovereign in-kernel root engine
+[    1.813041] [kroot][main] Legitimate in-kernel root management system
+[    1.813043] [kroot][main] (KernelSU/kcompat architecture for Android rooting)
+[    1.813046] [kroot][main] ====================================================
+[    1.813050] [kroot][arm64_registers] [Phase 0] ================== SILICON HARDWARE REGISTERS MATRIX ==================
+[    1.813053] [kroot][arm64_registers] [Phase 0] [+] CPU Core Identification & Silicon Microarchitecture:
+[    1.813057] [kroot][arm64_registers] [Phase 0]   |- MIDR_EL1 (Main ID)         : 0x00000000411fd090 (Vendor: ARM Limited, Part: Cortex-A73, Rev: r1p0)
+[    1.813062] [kroot][arm64_registers] [Phase 0]   |- MPIDR_EL1 (Affinity)       : 0x0000000080000103 (Cluster: 1, Core: 3, MT: Single, Topology: SMP)
+[    1.813065] [kroot][arm64_registers] [Phase 0]   |- REVIDR_EL1 (Revision)      : 0x0000000000000000
+[    1.813069] [kroot][arm64_registers] [Phase 0]   |- CurrentEL (Exception Level): 0x0000000000000004 (EL1 - Kernel Execution Plane)
+[    1.813072] [kroot][arm64_registers] [Phase 0]   |- SPSR_EL1 (Saved Program)   : 0x0000000080000005
+[    1.813074] [kroot][arm64_registers] [Phase 0] [+] MMU & Virtual Memory Translation Infrastructure:
+[    1.813079] [kroot][arm64_registers] [Phase 0]   |- SCTLR_EL1 (Control)        : 0x0000000034d5d91d (MMU:ON D-Cache:ON I-Cache:ON WXN:OFF PAN:ENFORCED UAO:ENFORCED)
+[    1.813083] [kroot][arm64_registers] [Phase 0]   |- TCR_EL1 (Translation)      : 0x00000032b5593519 (T0SZ=25 [39-bit] T1SZ=25 [39-bit] TG0=4KB TG1=4KB IPS=40-bit (1TB))
+[    1.813088] [kroot][arm64_registers] [Phase 0]   |- TTBR0_EL1 (Userspace Root) : 0x0000000213390000 (ASID: 0x0000, Root PGD: 0x0213390000)
+[    1.813092] [kroot][arm64_registers] [Phase 0]   |- TTBR1_EL1 (Kernel Root)    : 0x0001000042057000 (ASID: 0x0001, Root PGD: 0x0042057000)
+[    1.813095] [kroot][arm64_registers] [Phase 0]   |- MAIR_EL1 (Attr Indirection): 0x0000bbff440c0400
+[    1.813097] [kroot][arm64_registers] [Phase 0]   |- AMAIR_EL1 (Auxiliary MAIR) : 0x0000000000000000
+[    1.813100] [kroot][arm64_registers] [Phase 0]   |- PAR_EL1 (Phys Addr Result) : 0x0000000000000000
+[    1.813104] [kroot][arm64_registers] [Phase 0] [+] Exception Vectors, Threading & Context Anchors:
+[    1.813107] [kroot][arm64_registers] [Phase 0]   |- VBAR_EL1 (Vector Base)     : 0xffffffa285c81800
+[    1.813109] [kroot][arm64_registers] [Phase 0]   |- SP_EL0 (task_struct)       : 0xffffffc875cd8c40
+[    1.813112] [kroot][arm64_registers] [Phase 0]   |- TPIDR_EL1 (Per-CPU Base)   : 0x00000025f7a0b000
+[    1.813115] [kroot][arm64_registers] [Phase 0]   |- TPIDRRO_EL0 (VDSO / TLS)   : 0x0000000000000000
+[    1.813118] [kroot][arm64_registers] [Phase 0]   |- TPIDR_EL0 (Userspace TLS)  : 0x000000000169ca70
+[    1.813121] [kroot][arm64_registers] [Phase 0]   |- CONTEXTIDR_EL1 (Proc Context): 0x0000000000000000
+[    1.813124] [kroot][arm64_registers] [Phase 0] [+] Architecture Generic Timers, Debug & PMU:
+[    1.813127] [kroot][arm64_registers] [Phase 0]   |- CNTFRQ_EL0 (Timer Frequency): 19200000 Hz (19.20 MHz)
+[    1.813131] [kroot][arm64_registers] [Phase 0]   |- CNTVCT_EL0 (Virtual Counter): 0x000000000b2c73a4
+[    1.813135] [kroot][arm64_registers] [Phase 0]   |- MDSCR_EL1 (Debug Control)  : 0x0000000000001000 (SS:OFF KDE:OFF MDE:OFF)
+[    1.813139] [kroot][arm64_registers] [Phase 0]   |- PMCR_EL0 (PMU Control)     : 0x0000000051003071 (PMU:ENABLED Div64:1/1 Reset:IDLE)
+[    1.813142] [kroot][arm64_registers] [Phase 0] [+] Cache Topology & Memory Line Geometry:
+[    1.813146] [kroot][arm64_registers] [Phase 0]   |- CTR_EL0 (Cache Type)       : 0x0000000084448004 (DminLine:64B IminLine:64B L1Ip:VIPT CWG:64B ERG:64B IDC:NO DIC:NO)
+[    1.813149] [kroot][arm64_registers] [Phase 0]   |- CLIDR_EL1 (Cache Hierarchy): 0x000000000a200023 (L1:Separate I and D L2:Unified L3:None LoC:2 LoUIS:1 LoUU:1)
+[    1.813153] [kroot][arm64_registers] [Phase 0]   |- DCZID_EL0 (Data Cache Zero): 0x0000000000000004 (DZP:ALLOWED ZVA_Block:64B)
+[    1.813157] [kroot][arm64_registers] [Phase 0]   |- CSSELR/CCSIDR (Active Sel) : CSSELR=0x0 CCSIDR=0x000000007007e07a
+[    1.813161] [kroot][arm64_registers] [Phase 0] [+] CPU Architecture Features & ISA Extensions:
+[    1.813165] [kroot][arm64_registers] [Phase 0]   |- ID_AA64ISAR0/1 (ISA Feats) : ISAR0=0x0000000000011120 (LSE:NONE AES:2 SHA1:1 SHA2:1 CRC32:1) ISAR1=0x0000000000000000 (PAC_APA:0 PAC_API:0)
+[    1.813169] [kroot][arm64_registers] [Phase 0]   |- ID_AA64MMFR0/1/2 (Memory)  : MMFR0=0x0000000000101122 (PARange:40-bit (1TB) ASID:16-bit) MMFR1=0x0000000000000000 (HAFDBS:0 PAN:0) MMFR2=0x0000000000000000 (UAO:0)
+[    1.813174] [kroot][arm64_registers] [Phase 0]   |- ID_AA64PFR0/1 (Proc Feats) : PFR0=0x1100000001002222 (FP:0 AdvSIMD:0 GIC:1) PFR1=0x0000000000000000 (BTI:0 MTE:0)
+[    1.813178] [kroot][arm64_registers] [Phase 0]   |- CPACR_EL1 (Coprocessor Trap): 0x0000000000300000 (FPEN:0x3 - FP/SIMD Enabled)
+[    1.813181] [kroot][arm64_registers] [Phase 0] ===================================================================================
+[    1.813186] [kroot][arm64_registers] [Phase 0] ARM64 Silicon System Registers Subsystem calibrated (MIDR=0x00000000411fd090, TCR=0x00000032b5593519, VBAR=0xffffffa285c81800)
+[    1.813191] [kroot][arm64] [Phase 0] ================== SILICON HARDWARE BOOTSTRAP MATRIX ==================
+[    1.813194] [kroot][arm64] [Phase 0] [+] Autonomous Vector & Symbol Discovery Engine:
+[    1.813200] [kroot][arm64] [Phase 0] Discovered silicon kernel image bounds: _text=ffffffa285c80000, size=0x1fda000 (31 MB)
+[    1.813204] [kroot][syms] [Phase 0] [Tier 1: Silicon Header] Constrained .rodata scan to verified kernel image bounds: [ffffffa285c80000, ffffffa287c5a000) (31 MB)
+[    2.029554] [kroot][syms] [Phase 0] [ksymtab] Bound via pure silicon __ksymtab=[ffffffa2873c8588, ffffffa2873e43e8) __ksymtab_gpl=[ffffffa2873e43e8, ffffffa2873f7a08) (ABS stride=16)
+[    2.029584] [kroot][arm64] [Phase 0]   |- [ 1/12] VBAR_EL1 Vectors Base        : 0xffffffa285c81800 [KPTI: OFF]
+[    2.029587] [kroot][arm64] [Phase 0]   |- [ 2/12] Kernel Image Base (_text)    : 0xffffffa285c80000 (Size: 31 MB [32616 KB])
+[    2.029592] [kroot][arm64] Dynamic Linear Map Delta (VA - PA) calibrated via SP_EL0 AT S1E1R: 0xffffffc640000000 (task VA ffffffc875cd8c40 -> PA 0235cd8c40)
+[    2.029597] [kroot][arm64] [Phase 0]   |- [ 3/12] swapper_pg_dir (TTBR1_EL1)   : ffffffa287c57000 (PA 0x0042057000, Hardware Root PGD)
+[    2.029601] [kroot][arm64] [Phase 0]   |- [ 4/12] Linear Direct Map Delta      : 0xffffffc640000000 (Calibrated)
+[    2.029605] [kroot][arm64] [Phase 0]   |- [ 5/12] current_task (SP_EL0)        : ffffffc875cd8c40
+[    2.029614] [kroot][arm64] [Phase 0]   |- [ 6/12] EL0 SVC Handler (64-bit)     : 0xffffffa285c82c40
+[    2.029619] [kroot][arm64] [Phase 0]   |- [ 7/12] EL0 Compat SVC (32-bit)      : 0xffffffa285c81e08
+[    2.029628] [kroot][arm64] [Phase 0]   |- [ 8/12] do_mem_abort Handler         : 0xffffffa285c80c80
+[    2.029687] [kroot][arm64] [Phase 0]   |- [ 9/12] handle_arch_irq Handler      : 0xffffffa2873c5210
+[    2.029691] [kroot][arm64] [Phase 0]   |- [10/12] EL0 User IRQ Vector Entry    : 0xffffffa285c81c8c
+[    2.029694] [kroot][arm64] [Phase 0]   |- [11/12] EL1 Sync Vector Target       : 0xffffffa285c82840
+[    2.029699] [kroot][arm64] [Phase 0]   |- [12/12] SError Hardware Fault Entry  : 0xffffffa285c83418
+[    2.029703] [kroot][arm64] [Phase 0] ===================================================================================
+[    2.029707] [kroot][arm64] [Phase 0] Hardware Debug Engine Initialized: 6 Breakpoints, 4 Watchpoints, Monitor Debug: DISABLED
+[    2.029710] [kroot][arm64] [Phase 0] Hardware PMU Engine Initialized: Cycle Counter ACTIVE (Timer Frequency: 19200000 Hz)
+[    2.030169] [kroot][syscalls] [Phase 0] sys_call_table acquired via Tier [1/5]: Fast-Path Lower EL0 SVC Multi-Hop Tracer @ ffffffa287192a00
+[    2.030383] [kroot][syscalls] [Phase 0] ================== SILICON SYSTEM CALL DISPATCH MATRIX ==================
+[    2.030387] [kroot][syscalls] [Phase 0] [+] System Call Dispatch Engine:
+[    2.030390] [kroot][syscalls] [Phase 0]   |- Table Virtual Address      : ffffffa287192a00
+[    2.030394] [kroot][syscalls] [Phase 0]   |- Table Slot Capacity        : 512 entries (bounds: 0..511)
+[    2.030398] [kroot][syscalls] [Phase 0]   |- EL0 SVC Handler            : 0xffffffa285c82c40
+[    2.030401] [kroot][syscalls] [Phase 0]   |- Discovery Tier             : Tier [1/5] Fast-Path Lower EL0 SVC Multi-Hop Tracer
+[    2.030404] [kroot][syscalls] [Phase 0] [+] Multi-Tier Syscall Table Discovery Waterfall:
+[    2.030407] [kroot][syscalls] [Phase 0]   |- Tier 1: Fast-Path Lower EL0 SVC Multi-Hop Tracer      : ACQUIRED
+[    2.030411] [kroot][syscalls] [Phase 0]   |- Tier 2: VBAR_EL1 Autonomous BFS Vector Graph Crawler  : STANDBY
+[    2.030414] [kroot][syscalls] [Phase 0]   |- Tier 3: Direct kallsyms Symbol Resolution             : STANDBY
+[    2.030417] [kroot][syscalls] [Phase 0]   |- Tier 4: el0_svc_common Machine Instruction Scan       : STANDBY
+[    2.030420] [kroot][syscalls] [Phase 0]   |- Tier 5: Modern GKI/ACK Handler Scan (do_el0_svc/el0_svc): STANDBY
+[    2.030423] [kroot][syscalls] [Phase 0] [+] Discovered System Call Slots (CFI-Peeled Direct Entry Points):
+[    2.030428] [kroot][syscalls] [Phase 0]   |- [slot   5] sys_setxattr        : ffffffa285e6d280
+[    2.030432] [kroot][syscalls] [Phase 0]   |- [slot   6] sys_lsetxattr       : ffffffa285e6d2ac
+[    2.030436] [kroot][syscalls] [Phase 0]   |- [slot   7] sys_fsetxattr       : ffffffa285e6d2d8
+[    2.030440] [kroot][syscalls] [Phase 0]   |- [slot   8] sys_getxattr        : ffffffa285e6d384
+[    2.030444] [kroot][syscalls] [Phase 0]   |- [slot   9] sys_lgetxattr       : ffffffa285e6d3a8
+[    2.030448] [kroot][syscalls] [Phase 0]   |- [slot  10] sys_fgetxattr       : ffffffa285e6d3cc
+[    2.030451] [kroot][syscalls] [Phase 0]   |- [slot  11] sys_listxattr       : ffffffa285e6d448
+[    2.030455] [kroot][syscalls] [Phase 0]   |- [slot  12] sys_llistxattr      : ffffffa285e6d46c
+[    2.030459] [kroot][syscalls] [Phase 0]   |- [slot  25] sys_fcntl           : ffffffa285e51f80
+[    2.030463] [kroot][syscalls] [Phase 0]   |- [slot  29] sys_ioctl           : ffffffa285e549e8
+[    2.030468] [kroot][syscalls] [Phase 0]   |- [slot  35] sys_unlinkat        : ffffffa285e4dc7c
+[    2.030472] [kroot][syscalls] [Phase 0]   |- [slot  43] sys_statfs          : ffffffa285e78c2c
+[    2.030476] [kroot][syscalls] [Phase 0]   |- [slot  48] sys_faccessat       : ffffffa285e3897c
+[    2.030480] [kroot][syscalls] [Phase 0]   |- [slot  53] sys_fchmodat        : ffffffa285e38fe4
+[    2.030484] [kroot][syscalls] [Phase 0]   |- [slot  54] sys_fchownat        : ffffffa285e392ec
+[    2.030488] [kroot][syscalls] [Phase 0]   |- [slot  56] sys_openat          : ffffffa285e39ed8
+[    2.030491] [kroot][syscalls] [Phase 0]   |- [slot  57] sys_close           : ffffffa285e3a018
+[    2.030496] [kroot][syscalls] [Phase 0]   |- [slot  61] sys_getdents64      : ffffffa285e55330
+[    2.030499] [kroot][syscalls] [Phase 0]   |- [slot  63] sys_read            : ffffffa285e3b1f4
+[    2.030504] [kroot][syscalls] [Phase 0]   |- [slot  64] sys_write           : ffffffa285e3b2e4
+[    2.030508] [kroot][syscalls] [Phase 0]   |- [slot  78] sys_readlinkat      : ffffffa285e43fcc
+[    2.030512] [kroot][syscalls] [Phase 0]   |- [slot  79] sys_newfstatat      : ffffffa285e43e5c
+[    2.030515] [kroot][syscalls] [Phase 0]   |- [slot  90] sys_capget          : ffffffa285cc64f0
+[    2.030519] [kroot][syscalls] [Phase 0]   |- [slot  91] sys_capset          : ffffffa285cc6744
+[    2.030523] [kroot][syscalls] [Phase 0]   |- [slot  93] sys_exit            : ffffffa285cbf8b4
+[    2.030527] [kroot][syscalls] [Phase 0]   |- [slot  94] sys_exit_group      : ffffffa285cbf964
+[    2.030531] [kroot][syscalls] [Phase 0]   |- [slot  95] sys_waitid          : ffffffa285cbf9a0
+[    2.030534] [kroot][syscalls] [Phase 0]   |- [slot  97] sys_unshare         : ffffffa285cb9fa8
+[    2.030538] [kroot][syscalls] [Phase 0]   |- [slot 117] sys_ptrace          : ffffffa285cc8830
+[    2.030542] [kroot][syscalls] [Phase 0]   |- [slot 129] sys_kill            : ffffffa285cce41c
+[    2.030546] [kroot][syscalls] [Phase 0]   |- [slot 130] sys_tkill           : ffffffa285cce9b8
+[    2.030550] [kroot][syscalls] [Phase 0]   |- [slot 131] sys_tgkill          : ffffffa285cce8d0
+[    2.030554] [kroot][syscalls] [Phase 0]   |- [slot 142] sys_reboot          : ffffffa285ce449c
+[    2.030557] [kroot][syscalls] [Phase 0]   |- [slot 143] sys_setregid        : ffffffa285cd1b38
+[    2.030562] [kroot][syscalls] [Phase 0]   |- [slot 144] sys_setgid          : ffffffa285cd1c08
+[    2.030566] [kroot][syscalls] [Phase 0]   |- [slot 145] sys_setreuid        : ffffffa285cd1e4c
+[    2.030570] [kroot][syscalls] [Phase 0]   |- [slot 146] sys_setuid          : ffffffa285cd1f9c
+[    2.030574] [kroot][syscalls] [Phase 0]   |- [slot 147] sys_setresuid       : ffffffa285cd2168
+[    2.030577] [kroot][syscalls] [Phase 0]   |- [slot 148] sys_getresuid       : ffffffa285cd218c
+[    2.030581] [kroot][syscalls] [Phase 0]   |- [slot 149] sys_setresgid       : ffffffa285cd2458
+[    2.030584] [kroot][syscalls] [Phase 0]   |- [slot 150] sys_getresgid       : ffffffa285cd247c
+[    2.030588] [kroot][syscalls] [Phase 0]   |- [slot 151] sys_setfsuid        : ffffffa285cd26f4
+[    2.030592] [kroot][syscalls] [Phase 0]   |- [slot 152] sys_setfsgid        : ffffffa285cd27d0
+[    2.030596] [kroot][syscalls] [Phase 0]   |- [slot 154] sys_setpgid         : ffffffa285cd2bfc
+[    2.030600] [kroot][syscalls] [Phase 0]   |- [slot 155] sys_getpgid         : ffffffa285cd2d74
+[    2.030604] [kroot][syscalls] [Phase 0]   |- [slot 156] sys_getsid          : ffffffa285cd2e20
+[    2.030609] [kroot][syscalls] [Phase 0]   |- [slot 157] sys_setsid          : ffffffa285cd2f64
+[    2.030612] [kroot][syscalls] [Phase 0]   |- [slot 167] sys_prctl           : ffffffa285cd4558
+[    2.030616] [kroot][syscalls] [Phase 0]   |- [slot 172] sys_getpid          : ffffffa285cd27e8
+[    2.030620] [kroot][syscalls] [Phase 0]   |- [slot 173] sys_getppid         : ffffffa285cd2830
+[    2.030624] [kroot][syscalls] [Phase 0]   |- [slot 174] sys_getuid          : ffffffa285cd286c
+[    2.030627] [kroot][syscalls] [Phase 0]   |- [slot 175] sys_geteuid         : ffffffa285cd288c
+[    2.030631] [kroot][syscalls] [Phase 0]   |- [slot 176] sys_getgid          : ffffffa285cd28ac
+[    2.030635] [kroot][syscalls] [Phase 0]   |- [slot 177] sys_getegid         : ffffffa285cd28cc
+[    2.030639] [kroot][syscalls] [Phase 0]   |- [slot 178] sys_gettid          : ffffffa285cd280c
+[    2.030642] [kroot][syscalls] [Phase 0]   |- [slot 186] sys_msgget          : ffffffa285c8d1f4
+[    2.030647] [kroot][syscalls] [Phase 0]   |- [slot 187] sys_msgctl          : ffffffa285c8d1fc
+[    2.030650] [kroot][syscalls] [Phase 0]   |- [slot 188] sys_msgrcv          : ffffffa285c8d20c
+[    2.030654] [kroot][syscalls] [Phase 0]   |- [slot 189] sys_msgsnd          : ffffffa285c8d21c
+[    2.030657] [kroot][syscalls] [Phase 0]   |- [slot 190] sys_semget          : ffffffa285c8d22c
+[    2.030661] [kroot][syscalls] [Phase 0]   |- [slot 191] sys_semctl          : ffffffa285c8d234
+[    2.030665] [kroot][syscalls] [Phase 0]   |- [slot 192] sys_semtimedop      : ffffffa285c8d244
+[    2.030668] [kroot][syscalls] [Phase 0]   |- [slot 193] sys_semop           : ffffffa285c8d254
+[    2.030672] [kroot][syscalls] [Phase 0]   |- [slot 194] sys_shmget          : ffffffa285c8d25c
+[    2.030675] [kroot][syscalls] [Phase 0]   |- [slot 195] sys_shmctl          : ffffffa285c8d264
+[    2.030679] [kroot][syscalls] [Phase 0]   |- [slot 196] sys_shmat           : ffffffa285c8d274
+[    2.030682] [kroot][syscalls] [Phase 0]   |- [slot 197] sys_shmdt           : ffffffa285c8d284
+[    2.030686] [kroot][syscalls] [Phase 0]   |- [slot 198] sys_socket          : ffffffa286cb2920
+[    2.030690] [kroot][syscalls] [Phase 0]   |- [slot 200] sys_bind            : ffffffa286cb2ddc
+[    2.030694] [kroot][syscalls] [Phase 0]   |- [slot 204] sys_getsockname     : ffffffa286cb3614
+[    2.030698] [kroot][syscalls] [Phase 0]   |- [slot 206] sys_sendto          : ffffffa286cb3904
+[    2.030702] [kroot][syscalls] [Phase 0]   |- [slot 207] sys_recvfrom        : ffffffa286cb3b0c
+[    2.030706] [kroot][syscalls] [Phase 0]   |- [slot 208] sys_setsockopt      : ffffffa286cb3b68
+[    2.030710] [kroot][syscalls] [Phase 0]   |- [slot 209] sys_getsockopt      : ffffffa286cb3dac
+[    2.030713] [kroot][syscalls] [Phase 0]   |- [slot 211] sys_sendmsg         : ffffffa286cb4488
+[    2.030717] [kroot][syscalls] [Phase 0]   |- [slot 212] sys_recvmsg         : ffffffa286cb4cdc
+[    2.030721] [kroot][syscalls] [Phase 0]   |- [slot 220] sys_clone           : ffffffa285cb9ab0
+[    2.030725] [kroot][syscalls] [Phase 0]   |- [slot 221] sys_execve          : ffffffa285e47854
+[    2.030728] [kroot][syscalls] [Phase 0]   |- [slot 243] sys_recvmmsg        : ffffffa286cb5138
+[    2.030732] [kroot][syscalls] [Phase 0]   |- [slot 260] sys_wait4           : ffffffa285cc00f0
+[    2.030736] [kroot][syscalls] [Phase 0]   |- [slot 262] sys_fanotify_init   : ffffffa285c8d434
+[    2.030739] [kroot][syscalls] [Phase 0]   |- [slot 263] sys_fanotify_mark   : ffffffa285c8d43c
+[    2.030743] [kroot][syscalls] [Phase 0]   |- [slot 268] sys_setns           : ffffffa285ce1d58
+[    2.030746] [kroot][syscalls] [Phase 0]   |- [slot 281] sys_execveat        : ffffffa285e478ac
+[    2.030750] [kroot][syscalls] [Phase 0]   |- [slot 291] sys_statx           : ffffffa285e442b8
+[    2.030754] [kroot][syscalls] [Phase 0]   |- [slot 424] sys_pidfd_send_signal: ffffffa285cce64c
+[    2.030758] [kroot][syscalls] [Phase 0]   |- [slot 434] sys_pidfd_open      : ffffffa285cddf28
+[    2.030761] [kroot][syscalls] [Phase 0]   |- [slot 435] sys_clone3          : ffffffa285cb9b38
+[    2.030764] [kroot][syscalls] [Phase 0] ===================================================================================
+[    2.030771] [kroot][main] [Phase 0] sys_call_table anchored via silicon VBAR_EL1 @ ffffffa287192a00 (SVC=ffffffa285c82c40, openat=ffffffa285e39ed8, execve=ffffffa285e47854, execveat=ffffffa285e478ac, prctl=ffffffa285cd4558, size=512)
+[    2.030776] [kroot][syms] [Phase 0] [entry.S] Calibrated stack geometry: pt_regs=320 bytes, thread_size=16384 bytes
+[    2.031029] [kroot][syms] [Phase 0] Autonomous SCT Opcode Extraction (Zero-Export Harvesting)...
+[    2.031036] [kroot][syms] [Phase 0] Harvested SCT [146] sys_setuid -> prepare_creds @ ffffffa285cd1e6c (Silicon PA 00400d1e6c)
+[    2.031043] [kroot][syms] [Phase 0] Harvested SCT [146] sys_setuid -> commit_creds @ ffffffa285cd1fb4 (Silicon PA 00400d1fb4)
+[    2.031048] [kroot][syms] [Phase 0] Harvested SCT [155] -> find_task_by_vpid @ ffffffa285d2bcc0 (Silicon PA 004012bcc0)
+[    2.031054] [kroot][syms] [Phase 0] Harvested SCT [ 79] -> vfs_fstatat @ ffffffa285e43be0 (Silicon PA 0040243be0)
+[    2.031060] [kroot][syms] [Phase 0] Harvested SCT [ 48] -> do_faccessat @ ffffffa285e386ec (Silicon PA 00402386ec)
+[    2.031066] [kroot][syms] [Phase 0] Harvested do_faccessat BL #1 -> inode_permission @ ffffffa285ce39d8 (Silicon PA 00400e39d8)
+[    2.031076] [kroot][syms] [Phase 0] Harvested security_inode_permission @ ffffffa285ce3d9c (Silicon PA 00400e3d9c)
+[    2.031082] [kroot][syms] [Phase 0] Harvested SCT [ 56] -> do_sys_open @ ffffffa285e39c78 (Silicon PA 0040239c78)
+[    2.031087] [kroot][syms] [Phase 0] Harvested SCT [ 63] -> vfs_read @ ffffffa285e3b124 (Silicon PA 004023b124)
+[    2.031093] [kroot][syms] [Phase 0] Harvested SCT [ 64] -> vfs_write @ ffffffa285e3b214 (Silicon PA 004023b214)
+[    2.031098] [kroot][syms] [Phase 0] Harvested SCT [174] sys_getuid -> task_struct->cred offset +1688
+[    2.031104] [kroot][syms] [Phase 0] Harvested SCT [172] -> task_pid_nr_ns @ ffffffa285cddd7c (Silicon PA 00400ddd7c)
+[    2.031118] [kroot][syms] [Phase 0] Harvested security_task_prctl @ ffffffa28602d140 via sys_prctl [167]
+[    2.031123] [kroot][syms] [Phase 0] Harvested SCT [124] -> schedule @ ffffffa286f8b150 (Silicon PA 004138b150)
+[    2.031127] [kroot][syms] [Phase 0] SCT Opcode Harvest completed: 14 core symbols resolved
+[    2.031129] [kroot][syms] [Phase 0] Dynamic Symbol Resolver Bootstrap Initiated...
+[    2.031132] [kroot][syms] [Phase 0] Method [1]: Probing ARM64 Machine-Code & Call-Graph Tracer (sprint_symbol)...
+[    2.031148] [kroot][syms] [Phase 0] Method [2]: Probing in-memory raw .rodata table decompression...
+[    2.031150] [kroot][syms] [Phase 0] Method [3]: Probing module parameter override (kallsyms_addr)...
+[    2.031153] [kroot][syms] [Phase 0] Method [4]: Falling back to /proc/kallsyms reading...
+[    2.031223] [kroot][syms] [Phase 0] Method [5]: Pure Silicon Hardware Register & SCT Resolver active (Zero-Export / CONFIG_KALLSYMS=n)
+[    2.031509] [kroot][arm64] [Phase 0] Discovered authentic &init_mm via init_task audit @ ffffffa28756f608
+[    2.034157] [kroot][arm64] [Silicon SELinux] Probe detail: sel_fs=ffffffa28757f1f0 (load=ffffffa28603dc64, enfw=ffffffa28603df4c), hooks[perm=0000000000000000, dentry=ffffffa286034af4, setproc=ffffffa286038d70, inval=ffffffa286039194], start=ffffffa2873c5ec0, blobs
+[    2.034160] [kroot][arm64] [Silicon SELinux] Anchors harvested: state=ffffffa28798b390 (+0), load=ffffffa28604bf48, av=ffffffa28604a638, reset=ffffffa28602fa48, destroy=ffffffa285e28d8c, avtab=ffffffa285e29244, eb=ffffffa285c8ed40, force=ffffffa28604b874, trans=fff
+[    3.156939] [kroot][syms] [Phase 0] ================== SILICON SYMBOL RESOLVER DISPATCH MATRIX ==================
+[    3.156945] [kroot][syms] [Phase 0] [+] Host kallsyms_lookup_name Bootstrap Discovery:
+[    3.156949] [kroot][syms] [Phase 0]   |- Acquired Function Pointer  : None (Unresolved on Host)
+[    3.156954] [kroot][syms] [Phase 0]   |- Discovery Method           : Method [5/5] Pure Silicon Vector & SCT Hardware Fallback
+[    3.156957] [kroot][syms] [Phase 0]   |- Host Symbol Table Scope    : Silicon Vector & SCT Hardware Fallback Only
+[    3.156960] [kroot][syms] [Phase 0] [+] Host kallsyms Discovery Methods Status:
+[    3.156963] [kroot][syms] [Phase 0]   |- Method 1: sprint_symbol Machine-Code & Call-Graph Tracer (Proximity): UNRESOLVED
+[    3.156967] [kroot][syms] [Phase 0]   |- Method 2: Autonomous In-Memory .rodata Decompression          : UNRESOLVED
+[    3.156971] [kroot][syms] [Phase 0]   |- Method 3: Module Parameter Override (kallsyms_addr)           : UNRESOLVED
+[    3.156974] [kroot][syms] [Phase 0]   |- Method 4: Unmasked /proc/kallsyms Reader                      : UNRESOLVED
+[    3.156977] [kroot][syms] [Phase 0]   |- Method 5: Pure Silicon Vector & SCT Hardware Fallback         : ACTIVE
+[    3.156981] [kroot][syms] [Phase 0] [+] Sovereign Runtime Symbol Resolution Cascade (kroot_lookup_name):
+[    3.156985] [kroot][syms] [Phase 0]   |- Tier 1: Host kallsyms_lookup_name              : UNRESOLVED (HOST UNAVAILABLE)
+[    3.156988] [kroot][syms] [Phase 0]   |- Tier 2: In-Memory .rodata Decompression        : UNAVAILABLE (SCAN FAILED)
+[    3.156991] [kroot][syms] [Phase 0]   |- Tier 2.5: Exported __ksymtab / __ksymtab_gpl   : ACTIVE (EXPORTED SYMS)
+[    3.156994] [kroot][syms] [Phase 0]   |- Tier 3: Silicon Vector & SCT Hardware Fallback : ACTIVE (SOVEREIGN FALLBACK)
+[    3.157065] [kroot][arm64] [Silicon SELinux] Calibrated authentic &selinux_state @ ffffffa28798b390 (enforcing at +0: ffffffa28798b390)
+[    3.157068] [kroot][syms] [Phase 0] [+] Discovered Core Kernel Symbols & Silicon Primitives:
+[    3.157071] [kroot][syms] [Phase 0]   |- commit_creds              : ffffffa285cd1fb4
+[    3.157074] [kroot][syms] [Phase 0]   |- prepare_creds             : ffffffa285cd1e6c
+[    3.157077] [kroot][syms] [Phase 0]   |- prepare_kernel_cred       : ffffffa285ce3af0
+[    3.157080] [kroot][syms] [Phase 0]   |- do_mem_abort              : ffffffa285c80c80
+[    3.157083] [kroot][syms] [Phase 0]   |- handle_arch_irq           : ffffffa2873c5210
+[    3.157086] [kroot][syms] [Phase 0]   |- swapper_pg_dir            : ffffffa287c57000
+[    3.157089] [kroot][syms] [Phase 0]   |- reserved_pg_dir           : ffffffa287c56000
+[    3.157092] [kroot][syms] [Phase 0]   |- idmap_pg_dir              : ffffffa287c55000
+[    3.157095] [kroot][syms] [Phase 0]   |- init_task                 : ffffffa2875519c0
+[    3.157097] [kroot][syms] [Phase 0]   |- init_cred                 : ffffffa287563e48
+[    3.157100] [kroot][syms] [Phase 0]   |- init_nsproxy              : ffffffa287563d00
+[    3.157103] [kroot][syms] [Phase 0]   |- init_fs                   : ffffffa287570830
+[    3.157106] [kroot][syms] [Phase 0]   |- init_files                : ffffffa287570400
+[    3.157108] [kroot][syms] [Phase 0]   |- init_user_ns              : ffffffa287563438
+[    3.157111] [kroot][syms] [Phase 0]   |- init_uts_ns               : ffffffa287551770
+[    3.157114] [kroot][syms] [Phase 0]   |- init_net                  : ffffffa2876cf340
+[    3.157117] [kroot][syms] [Phase 0]   |- copy_from_kernel_nofault  : ffffffa285dd9ef8
+[    3.157119] [kroot][syms] [Phase 0]   |- security_task_prctl       : ffffffa28602d140
+[    3.157122] [kroot][syms] [Phase 0]   |- task_pid_nr_ns            : ffffffa285cddd7c
+[    3.157125] [kroot][syms] [Phase 0]   |- schedule                  : ffffffa286f8b150
+[    3.157128] [kroot][syms] [Phase 0]   |- selinux_state             : ffffffa28798b390
+[    3.157131] [kroot][syms] [Phase 0]   |- selinux_enforcing         : ffffffa28798b390
+[    3.157133] [kroot][syms] [Phase 0]   |- security_compute_av       : ffffffa28604a638
+[    3.157136] [kroot][syms] [Phase 0]   |- security_load_policy      : ffffffa28604bf48
+[    3.157139] [kroot][syms] [Phase 0]   |- update_devfreq            : ffffffa2869822b8
+[    3.157142] [kroot][syms] [Phase 0]   |- get_task_comm             : ffffffa285e45ec8
+[    3.157145] [kroot][syms] [Phase 0]   |- selinux_blob_sizes        : ffffffa2873c7b58
+[    3.157147] [kroot][syms] [Phase 0]   |- close_fd                  : ffffffa285e62920
+[    3.157150] [kroot][syms] [Phase 0]   |- file_path                 : ffffffa285e398d4
+[    3.157153] [kroot][syms] [Phase 0]   |- dget_parent               : ffffffa285e5928c
+[    3.157156] [kroot][syms] [Phase 0]   |- get_task_mm               : ffffffa285cb7fd4
+[    3.157159] [kroot][syms] [Phase 0]   |- get_mm_exe_file           : ffffffa285cb7e7c
+[    3.157162] [kroot][syms] [Phase 0]   |- proc_create_single_data   : ffffffa285ed0f88
+[    3.157164] [kroot][syms] [Phase 0]   |- seq_read                  : ffffffa285e6a7d4
+[    3.157167] [kroot][syms] [Phase 0]   |- seq_lseek                 : ffffffa285e6adfc
+[    3.157170] [kroot][syms] [Phase 0]   |- single_release            : ffffffa285e6b764
+[    3.157172] [kroot][syms] [Phase 0]   |- call_usermodehelper_setup : ffffffa285cd66ec
+[    3.157175] [kroot][syms] [Phase 0]   |- call_usermodehelper_exec  : ffffffa285cd68d0
+[    3.157178] [kroot][syms] [Phase 0]   |- cpufreq_cpu_get           : ffffffa2865f1c88
+[    3.157181] [kroot][syms] [Phase 0]   |- dev_pm_opp_get_voltage    : ffffffa2865ed938
+[    3.157184] [kroot][syms] [Phase 0]   |- dev_pm_opp_get_freq       : ffffffa2865ed978
+[    3.157187] [kroot][syms] [Phase 0]   |- clear_page                : ffffffa285c8dd20
+[    3.157190] [kroot][syms] [Phase 0]   |- copy_page                 : ffffffa285c8e580
+[    3.157192] [kroot][syms] [Phase 0]   |- __ashlti3                 : ffffffa285c8f40c
+[    3.157195] [kroot][syms] [Phase 0]   |- __ashrti3                 : ffffffa285c8f44c
+[    3.157198] [kroot][syms] [Phase 0]   |- cpu_switch_to             : ffffffa285c85140
+[    3.157201] [kroot][syms] [Phase 0]   |- Core Manifest Coverage    : 46/76 bound (30 unresolved)
+[    3.157203] [kroot][syms] [Phase 0]   |- UNRESOLVED core symbol  : do_undefinstr
+[    3.157206] [kroot][syms] [Phase 0]   |- UNRESOLVED core symbol  : do_debug_exception
+[    3.157209] [kroot][syms] [Phase 0]   |- UNRESOLVED core symbol  : do_serror
+[    3.157211] [kroot][syms] [Phase 0]   |- UNRESOLVED core symbol  : compat_sys_call_table
+[    3.157214] [kroot][syms] [Phase 0]   |- UNRESOLVED core symbol  : tramp_pg_dir
+[    3.157216] [kroot][syms] [Phase 0]   |- UNRESOLVED core symbol  : init_ipc_ns
+[    3.157219] [kroot][syms] [Phase 0]   |- UNRESOLVED core symbol  : devfreq_list
+[    3.157221] [kroot][syms] [Phase 0]   |- UNRESOLVED core symbol  : get_task_cred
+[    3.157225] [kroot][syms] [Phase 0]   |- UNRESOLVED core symbol  : init_groups
+[    3.157228] [kroot][syms] [Phase 0]   |- UNRESOLVED core symbol  : switch_task_namespaces
+[    3.157230] [kroot][syms] [Phase 0]   |- UNRESOLVED core symbol  : ksys_unshare
+[    3.157233] [kroot][syms] [Phase 0]   |- UNRESOLVED core symbol  : prctl_get_seccomp
+[    3.157235] [kroot][syms] [Phase 0]   |- UNRESOLVED core symbol  : prctl_set_seccomp
+[    3.157239] [kroot][syms] [Phase 0]   |- UNRESOLVED core symbol  : seccomp_filter_release
+[    3.157241] [kroot][syms] [Phase 0]   |- UNRESOLVED core symbol  : __secure_computing
+[    3.157244] [kroot][syms] [Phase 0]   |- UNRESOLVED core symbol  : file_dentry
+[    3.157246] [kroot][syms] [Phase 0]   |- UNRESOLVED core symbol  : file_inode
+[    3.157249] [kroot][syms] [Phase 0]   |- UNRESOLVED core symbol  : get_cmdline
+[    3.157251] [kroot][syms] [Phase 0]   |- UNRESOLVED core symbol  : seq_read_iter
+[    3.157254] [kroot][syms] [Phase 0]   |- UNRESOLVED core symbol  : proc_reg_open
+[    3.157256] [kroot][syms] [Phase 0]   |- UNRESOLVED core symbol  : call_usermodehelper_setup_file
+[    3.157260] [kroot][syms] [Phase 0]   |- UNRESOLVED core symbol  : nr_cpu_ids
+[    3.157262] [kroot][syms] [Phase 0]   |- UNRESOLVED core symbol  : power_supply_attrs
+[    3.157265] [kroot][syms] [Phase 0]   |- UNRESOLVED core symbol  : cpu_soft_restart
+[    3.157267] [kroot][syms] [Phase 0]   |- UNRESOLVED core symbol  : hyp_stub_vectors
+[    3.157270] [kroot][syms] [Phase 0]   |- UNRESOLVED core symbol  : mte_clear_page_tags
+[    3.157273] [kroot][syms] [Phase 0]   |- UNRESOLVED core symbol  : mte_zero_clear_page_tags
+[    3.157275] [kroot][syms] [Phase 0]   |- UNRESOLVED core symbol  : ftrace_caller
+[    3.157278] [kroot][syms] [Phase 0]   |- UNRESOLVED core symbol  : __hwasan_tag_mismatch
+[    3.157280] [kroot][syms] [Phase 0]   |- UNRESOLVED core symbol  : xen_hypercall
+[    3.157284] [kroot][syms] [Phase 0]   |- task_struct->cred offset  : +1688 bytes
+[    3.157288] [kroot][syms] [Phase 0]   |- UNRESOLVED offset       : task_struct->pid offset (0)
+[    3.157291] [kroot][syms] [Phase 0]   |- task_struct->files offset : +1728 bytes
+[    3.157293] [kroot][syms] [Phase 0]   |- task_struct->fs offset    : +1720 bytes
+[    3.157296] [kroot][syms] [Phase 0]   |- task_struct->nsproxy offset: +1736 bytes
+[    3.157299] [kroot][syms] [Phase 0]   |- task_struct->mm offset    : +1104 bytes
+[    3.157301] [kroot][syms] [Phase 0]   |- task_struct->comm offset  : +1696 bytes
+[    3.157304] [kroot][syms] [Phase 0]   |- cred->security offset     : +120 bytes
+[    3.157307] [kroot][syms] [Phase 0]   |- cred->user_ns offset      : +136 bytes
+[    3.157309] [kroot][syms] [Phase 0]   |- nsproxy->uts_ns offset    : +8 bytes
+[    3.157312] [kroot][syms] [Phase 0]   |- UNRESOLVED offset       : nsproxy->ipc_ns offset (0)
+[    3.157315] [kroot][syms] [Phase 0]   |- nsproxy->net_ns offset    : +40 bytes
+[    3.157318] [kroot][syms] [Phase 0]   |- selinux_enforcing offset  : +0 bytes
+[    3.157321] [kroot][syms] [Phase 0]   |- UNRESOLVED offset       : devfreq->lock offset (0)
+[    3.157324] [kroot][syms] [Phase 0]   |- UNRESOLVED offset       : devfreq->prev_freq offset (0)
+[    3.157327] [kroot][syms] [Phase 0]   |- tpidr_el1 (this_cpu_off)  : 0x00000025f7a0b000
+[    3.157331] [kroot][syms] [Phase 0] [+] Silicon Hardware Structures & Execution Bounds:
+[    3.157334] [kroot][syms] [Phase 0]   |- task_struct                : 0xffffffc875cd8c40 (SP_EL0, mmu-verified)
+[    3.157338] [kroot][syms] [Phase 0]   |- pt_regs                    : sizeof = 320 bytes (decoded from kernel_entry sub sp, sp, #imm)
+[    3.157342] [kroot][syms] [Phase 0]   |- cred                       : 0xffffffc875fa8480 (task->cred, mmu-verified)
+[    3.157346] [kroot][syms] [Phase 0]   |- vbar                       : [0xffffffa285c81800 .. 0xffffffa285c82000] (sizeof = 2048 bytes, entry.S .align 11)
+[    3.157350] [kroot][syms] [Phase 0]   |- mm_struct                  : 0xffffffa28756f608 (init_mm, mmu-verified)
+[    3.157352] [kroot][syms] [Phase 0] [+] Discovered Allocators & Synchronization Polyfills:
+[    3.157356] [kroot][syms] [Phase 0]   |- kmalloc / kfree           : ffffffa285e2a3b8 / ffffffa285e2a834 [BOUND]
+[    3.157359] [kroot][syms] [Phase 0]   |- vmalloc / kvmalloc        : ffffffa285e198c4 / ffffffa285df67d8 [BOUND]
+[    3.157362] [kroot][syms] [Phase 0]   |- vfree / kvfree            : ffffffa285e19088 / ffffffa285df63b4 [BOUND]
+[    3.157365] [kroot][syms] [Phase 0]   |- mutex_lock / unlock       : ffffffa286f86810 / ffffffa286f86878 [BOUND]
+[    3.157369] [kroot][syms] [Phase 0] ===================================================================================
+[    3.157373] [kroot][main] [Phase 1] sys_call_table located @ ffffffa287192a00
+[    3.157377] [kroot][dispatch] [Phase 1] Dynamic Kernel Symbol Dispatch Matrix initializing...
+[    3.157480] [kroot][dispatch] [Phase 1] [cred ] UNRESOLVED optional symbol 'get_task_cred' (fallback: none)
+[    3.157533] [kroot][dispatch] [Phase 1] [fd   ] UNRESOLVED optional symbol 'replace_fd' (fallback: none)
+[    3.157807] [kroot][dispatch] [Phase 1] [vfs  ] UNRESOLVED optional symbol 'vfs_fstat' (fallback: none)
+[    3.157844] [kroot][dispatch] [Phase 1] [vfs  ] UNRESOLVED optional symbol 'dget' (fallback: none)
+[    3.158156] [kroot][dispatch] [Phase 1] Dynamic Kernel Symbol Dispatch Matrix online (74/78 symbols bound, 4 unresolved)
+[    3.158160] [kroot][cfi] [cfi] Initializing Universal ARM64 Clang KCFI Engine...
+[    3.158277] [kroot][cfi] [cfi] Host kernel does not enforce KCFI (clean non-CFI environment)
+[    3.158306] [kroot][cfi] [cfi] Universal Clang KCFI Engine initialized successfully
+[    3.158312] [kroot][abi] [abi] [Phase 2] Dynamic Runtime ABI & Struct Layout Discovery Engine initializing...
+[    3.158315] [kroot][abi] ====================================================
+[    3.158318] [kroot][abi] [abi] --- Phase 2: Dynamic Runtime ABI Discovery Engine ---
+[    3.158321] [kroot][abi] [abi] Dynamic Runtime ABI embedded into g_arm64_ctx.abi (Sovereign Context)
+[    3.158381] [kroot][abi] [0/7] Host Kernel: Linux 4.19.325-cip137-st21-Sakayori-OC (4.19.325, code 0x041345)
+[    3.158384] [kroot][abi]       |- Build: #1 SMP PREEMPT Mon Dec 7 14:30:33 IST 2026 | Built by: (unknown)
+[    3.158387] [kroot][abi]       |- Node: (none) | Domain: (none)
+[    3.158390] [kroot][abi]       |- Toolchain: (unknown)
+[    3.158394] [kroot][abi]       |- Silicon: ARM Ltd aarch64 (MIDR 0x00000000411fd090, Part 0xd09 r1p0, 8/8 CPUs online)
+[    3.158454] [kroot][abi] [1/7] Inode & VFS Silicon Probed: inode_perm=2 args, inode_owner=1 args, vfs_xattr=5 args (idmap=0000000000000000, user_ns=ffffffa287563438)
+[    3.158506] [kroot][abi] [2/7] File Descriptors: close_fd=__close_fd (@ ffffffa285e62920), fd_lookup=RCU_TABLE_FALLBACK (Direct RCU fallback verified)
+[    3.158542] [kroot][abi] [3/7] VFS Extended Attributes: setxattr @ ffffffa285e6c858, getxattr @ ffffffa285e6cc18, removexattr @ ffffffa285e6d194
+[    3.158571] [kroot][abi] [4/7] Memory Management: VMA flags modifier=DIRECT_BITWISE_FALLBACK (vm_flags_set @ 0000000000000000)
+[    3.158583] [kroot][abi] [5/7] Sockets: sock_from_file @ ffffffa286cb1998 (disasm 1 argument convention)
+[    3.158588] [kroot][abi] [6/7] Procfs Engine: Type=struct file_operations (Linux < 5.6), proc_create_data @ ffffffa285ed0d34, pde_data @ ffffffa285ed15d8
+[    3.158599] [kroot][abi] Workqueue Engine: queue_delayed_work_on @ ffffffa285cd7478, system_wq @ ffffffa287543dd8
+[    3.158604] [kroot][arm64] [Silicon Disasm] security_release_secctx arity calibrated: 2 arg(s)
+[    3.158609] [kroot][arm64] [Silicon Disasm] security_secid_to_secctx arity calibrated: 3 arg(s)
+[    3.158614] [kroot][arm64] [Silicon Disasm] security_secctx_to_secid arity calibrated: 3 arg(s)
+[    3.162301] [kroot][arm64] [Silicon Disasm] security_compute_av harvested @ ffffffa28604a638 (avc_ss_reset @ ffffffa28602fa48, avc_ptr @ ffffffa287989b40)
+[    3.170669] [kroot][structs] ================================================================================
+[    3.170673] [kroot][structs] Complete In-Kernel Struct Differences & Layout Calibration Matrix (Phase 2):
+[    3.170676] [kroot][structs] ================================================================================
+[    3.170681] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.170685] [kroot][structs] [Phase 2] | STRUCT: pt_regs / stack             
+[    3.170688] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.170692] [kroot][structs] [Phase 2]   |- S_FRAME_SIZE           : 320 (0x140)
+[    3.170696] [kroot][structs] [Phase 2]   |- THREAD_SIZE            : 16384 (0x4000)
+[    3.170700] [kroot][structs] [Phase 2]   |- pt_regs->sp            : +248   (0x00f8) [CALIBRATED]
+[    3.170704] [kroot][structs] [Phase 2]   |- sp_from_stack_top      : 72 (0x48)
+[    3.170708] [kroot][structs] [Phase 2]   |- stack_bounds           : [ffffff8010058000, ffffff801005c000) (16384 bytes)
+[    3.170712] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.170716] [kroot][structs] [Phase 2] | STRUCT: task_struct                  @ ffffffc875cd8c40 (size: 16384 bytes)
+[    3.170719] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.170723] [kroot][structs] [Phase 2]   |- state                  : +80    (0x0050) [CALIBRATED]
+[    3.170726] [kroot][structs] [Phase 2]   |- stack                  : +88    (0x0058) [CALIBRATED]
+[    3.170729] [kroot][structs] [Phase 2]   |- mm                     : +1104  (0x0450) [CALIBRATED]
+[    3.170733] [kroot][structs] [Phase 2]   |- real_parent            : +1288  (0x0508) [CALIBRATED]
+[    3.170737] [kroot][structs] [Phase 2]   |- parent                 : +1296  (0x0510) [CALIBRATED]
+[    3.170740] [kroot][structs] [Phase 2]   |- tasks                  : +1016  (0x03f8) [CALIBRATED]
+[    3.170744] [kroot][structs] [Phase 2]   |- pid                    : +1272  (0x04f8) [CALIBRATED]
+[    3.170747] [kroot][structs] [Phase 2]   |- set_child_tid          : +1496  (0x05d8) [CALIBRATED]
+[    3.170751] [kroot][structs] [Phase 2]   |- real_cred              : +1680  (0x0690) [CALIBRATED]
+[    3.170755] [kroot][structs] [Phase 2]   |- cred                   : +1688  (0x0698) [CALIBRATED]
+[    3.170758] [kroot][structs] [Phase 2]   |- comm                   : +1696  (0x06a0) [CALIBRATED]
+[    3.170762] [kroot][structs] [Phase 2]   |- fs                     : +1720  (0x06b8) [CALIBRATED]
+[    3.170765] [kroot][structs] [Phase 2]   |- files                  : +1728  (0x06c0) [CALIBRATED]
+[    3.170768] [kroot][structs] [Phase 2]   |- nsproxy                : +1736  (0x06c8) [CALIBRATED]
+[    3.170772] [kroot][structs] [Phase 2]   |- signal                 : +1744  (0x06d0) [CALIBRATED]
+[    3.170776] [kroot][structs] [Phase 2]   |- seccomp                : +1848  (0x0738) [CALIBRATED]
+[    3.170779] [kroot][structs] [Phase 2]   |- seccomp.mode           : +1848  (0x0738) [CALIBRATED]
+[    3.170782] [kroot][structs] [Phase 2]   |- seccomp.filter         : +1856  (0x0740) [CALIBRATED]
+[    3.170785] [kroot][structs] [Phase 2]   |- audit_context          : 'not present in host kernel' [NOT PRESENT]
+[    3.170788] [kroot][structs] [Phase 2]   |- tif_seccomp_bit        : bit 11 (mask 0x0800)   [CALIBRATED]
+[    3.170791] [kroot][structs] [Phase 2]   |- init_cred              : ffffffc875fa8480 [init_cred]
+[    3.170795] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.170798] [kroot][structs] [Phase 2] | STRUCT: cred                        
+[    3.170800] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.170804] [kroot][structs] [Phase 2]   |- cred_bounds            : [ffffffc875fa8480, ffffffc875fa8518) (152 bytes)
+[    3.170807] [kroot][structs] [Phase 2]   |- uid                    : +4     (0x0004) [CALIBRATED]
+[    3.170809] [kroot][structs] [Phase 2]   |- gid                    : +8     (0x0008) [CALIBRATED]
+[    3.170813] [kroot][structs] [Phase 2]   |- fsuid                  : +28    (0x001c) [CALIBRATED]
+[    3.170815] [kroot][structs] [Phase 2]   |- fsgid                  : +32    (0x0020) [CALIBRATED]
+[    3.170819] [kroot][structs] [Phase 2]   |- cap_inheritable        : +40    (0x0028) [CALIBRATED]
+[    3.170823] [kroot][structs] [Phase 2]   |- user_ns                : +136   (0x0088) [CALIBRATED]
+[    3.170825] [kroot][structs] [Phase 2]   |- group_info             : +144   (0x0090) [CALIBRATED]
+[    3.170828] [kroot][structs] [Phase 2]   |- security               : +120   (0x0078) [CALIBRATED]
+[    3.170831] [kroot][structs] [Phase 2]   |- ids_sequential         : yes
+[    3.170834] [kroot][structs] [Phase 2]   |- caps_sequential        : yes
+[    3.170837] [kroot][structs] [Phase 2]   |- lbs_cred               : +0     (0x0000) [CALIBRATED]
+[    3.170840] [kroot][structs] [Phase 2]   |- lbs_file               : +0     (0x0000) [CALIBRATED]
+[    3.170842] [kroot][structs] [Phase 2]   |- lbs_inode              : +16    (0x0010) [CALIBRATED]
+[    3.170845] [kroot][structs] [Phase 2]   |- tsec_osid              : +0     (0x0000) [CALIBRATED]
+[    3.170848] [kroot][structs] [Phase 2]   |- tsec_sid               : +4     (0x0004) [CALIBRATED]
+[    3.170851] [kroot][structs] [Phase 2]   |- tsec_exec_sid          : +8     (0x0008) [CALIBRATED]
+[    3.170854] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.170858] [kroot][structs] [Phase 2] | STRUCT: file                        
+[    3.170860] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.170863] [kroot][structs] [Phase 2]   |- f_path                 : +16    (0x0010) [CALIBRATED]
+[    3.170866] [kroot][structs] [Phase 2]   |- f_inode                : +32    (0x0020) [CALIBRATED]
+[    3.170869] [kroot][structs] [Phase 2]   |- f_op                   : +40    (0x0028) [CALIBRATED]
+[    3.170872] [kroot][structs] [Phase 2]   |- f_security             : -1            [UNRESOLVED]
+[    3.170875] [kroot][structs] [Phase 2]   |- private_data           : +200   (0x00c8) [CALIBRATED]
+[    3.170877] [kroot][structs] [Phase 2]   |- f_version              : 'present'
+[    3.170880] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.170883] [kroot][structs] [Phase 2] | STRUCT: inode                       
+[    3.170885] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.170889] [kroot][structs] [Phase 2]   |- i_mode                 : +0     (0x0000) [FALLBACK]
+[    3.170893] [kroot][structs] [Phase 2]   |- i_uid                  : +4     (0x0004) [CALIBRATED]
+[    3.170896] [kroot][structs] [Phase 2]   |- i_gid                  : +8     (0x0008) [CALIBRATED]
+[    3.170898] [kroot][structs] [Phase 2]   |- i_sb                   : +40    (0x0028) [CALIBRATED]
+[    3.170901] [kroot][structs] [Phase 2]   |- i_security             : +56    (0x0038) [CALIBRATED]
+[    3.170905] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.170909] [kroot][structs] [Phase 2] | STRUCT: procfs ops                  
+[    3.170911] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.170914] [kroot][structs] [Phase 2]   |- ops_mode               : '32-element file_operations (< 5.6)'
+[    3.170917] [kroot][structs] [Phase 2]   |- open                   : +104   (0x0068) [CALIBRATED]
+[    3.170920] [kroot][structs] [Phase 2]   |- read                   : +16    (0x0010) [CALIBRATED]
+[    3.170923] [kroot][structs] [Phase 2]   |- write                  : +24    (0x0018) [CALIBRATED]
+[    3.170926] [kroot][structs] [Phase 2]   |- llseek                 : +8     (0x0008) [CALIBRATED]
+[    3.170929] [kroot][structs] [Phase 2]   |- release                : +120   (0x0078) [CALIBRATED]
+[    3.170932] [kroot][structs] [Phase 2]   |- fops_llseek            : +8     (0x0008) [CALIBRATED]
+[    3.170935] [kroot][structs] [Phase 2]   |- fops_read              : +16    (0x0010) [CALIBRATED]
+[    3.170938] [kroot][structs] [Phase 2]   |- fops_write             : +24    (0x0018) [CALIBRATED]
+[    3.170941] [kroot][structs] [Phase 2]   |- fops_poll              : -1            [UNRESOLVED]
+[    3.170944] [kroot][structs] [Phase 2]   |- fops_release           : +120   (0x0078) [CALIBRATED]
+[    3.170947] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.170951] [kroot][structs] [Phase 2] | STRUCT: subprocess_info             
+[    3.170953] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.170957] [kroot][structs] [Phase 2]   |- total_size             : 128 (0x80)
+[    3.170961] [kroot][structs] [Phase 2]   |- work                   : +0     (0x0000) [CALIBRATED]
+[    3.170964] [kroot][structs] [Phase 2]   |- complete               : +48    (0x0030) [CALIBRATED]
+[    3.170967] [kroot][structs] [Phase 2]   |- path                   : +56    (0x0038) [CALIBRATED]
+[    3.170970] [kroot][structs] [Phase 2]   |- argv                   : +64    (0x0040) [CALIBRATED]
+[    3.170973] [kroot][structs] [Phase 2]   |- envp                   : +72    (0x0048) [CALIBRATED]
+[    3.170976] [kroot][structs] [Phase 2]   |- wait                   : +80    (0x0050) [CALIBRATED]
+[    3.170979] [kroot][structs] [Phase 2]   |- retval                 : +84    (0x0054) [CALIBRATED]
+[    3.170983] [kroot][structs] [Phase 2]   |- file                   : 'not present (upstream umh standard)'
+[    3.170986] [kroot][structs] [Phase 2]   |- init                   : +96    (0x0060) [CALIBRATED]
+[    3.170989] [kroot][structs] [Phase 2]   |- cleanup                : +104   (0x0068) [CALIBRATED]
+[    3.170992] [kroot][structs] [Phase 2]   |- data                   : +112   (0x0070) [CALIBRATED]
+[    3.170995] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.170998] [kroot][structs] [Phase 2] | STRUCT: files_struct                
+[    3.171001] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.171005] [kroot][structs] [Phase 2]   |- files_bounds           : [ffffffc875ccd8c0, ffffffc875ccd8e8) (40 bytes)
+[    3.171008] [kroot][structs] [Phase 2]   |- fdt                    : +32    (0x0020) [CALIBRATED]
+[    3.171011] [kroot][structs] [Phase 2]   |- max_fds                : +0     (0x0000) [CALIBRATED]
+[    3.171014] [kroot][structs] [Phase 2]   |- fd_array               : +8     (0x0008) [CALIBRATED]
+[    3.171016] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.171019] [kroot][structs] [Phase 2] | STRUCT: dentry                      
+[    3.171022] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.171025] [kroot][structs] [Phase 2]   |- d_parent               : +24    (0x0018) [CALIBRATED]
+[    3.171027] [kroot][structs] [Phase 2]   |- d_inode                : +48    (0x0030) [CALIBRATED]
+[    3.171030] [kroot][structs] [Phase 2]   |- d_name                 : +32    (0x0020) [CALIBRATED]
+[    3.171033] [kroot][structs] [Phase 2]   |- d_sb                   : +296   (0x0128) [CALIBRATED]
+[    3.171037] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.171040] [kroot][structs] [Phase 2] | STRUCT: fs_struct                   
+[    3.171043] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.171046] [kroot][structs] [Phase 2]   |- fs_bounds              : [ffffffa287570830, ffffffa287570868) (56 bytes)
+[    3.171050] [kroot][structs] [Phase 2]   |- fs_offset              : +1720  (0x06b8) [CALIBRATED]
+[    3.171053] [kroot][structs] [Phase 2]   |- users                  : +0     (0x0000) [CALIBRATED]
+[    3.171055] [kroot][structs] [Phase 2]   |- root                   : +24    (0x0018) [CALIBRATED]
+[    3.171058] [kroot][structs] [Phase 2]   |- pwd                    : +40    (0x0028) [CALIBRATED]
+[    3.171061] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.171064] [kroot][structs] [Phase 2] | STRUCT: mount                       
+[    3.171066] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.171069] [kroot][structs] [Phase 2]   |- vfsmnt                 : +16    (0x0010) [CALIBRATED]
+[    3.171072] [kroot][structs] [Phase 2]   |- mnt_parent             : +0     (0x0000) [CALIBRATED]
+[    3.171075] [kroot][structs] [Phase 2]   |- mnt_mountpoint         : +8     (0x0008) [CALIBRATED]
+[    3.171078] [kroot][structs] [Phase 2]   |- mnt_root               : +0     (0x0000) [CALIBRATED]
+[    3.171081] [kroot][structs] [Phase 2]   |- mnt_sb                 : +8     (0x0008) [CALIBRATED]
+[    3.171083] [kroot][structs] [Phase 2]   |- mnt_ns                 : +248   (0x00f8) [CALIBRATED]
+[    3.171087] [kroot][structs] [Phase 2]   |- mnt_devname            : +152   (0x0098) [CALIBRATED]
+[    3.171090] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.171093] [kroot][structs] [Phase 2] | STRUCT: nsproxy                     
+[    3.171095] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.171098] [kroot][structs] [Phase 2]   |- nsproxy_bounds         : [ffffffa287563d00, ffffffa287563d38) (56 bytes)
+[    3.171101] [kroot][structs] [Phase 2]   |- uts_ns                 : +8     (0x0008) [CALIBRATED]
+[    3.171104] [kroot][structs] [Phase 2]   |- ipc_ns                 : -1            [UNRESOLVED]
+[    3.171107] [kroot][structs] [Phase 2]   |- mnt_ns                 : +24    (0x0018) [CALIBRATED]
+[    3.171110] [kroot][structs] [Phase 2]   |- pid_ns                 : +32    (0x0020) [CALIBRATED]
+[    3.171113] [kroot][structs] [Phase 2]   |- net_ns                 : +40    (0x0028) [CALIBRATED]
+[    3.171116] [kroot][structs] [Phase 2]   |- cgroup_ns              : +48    (0x0030) [CALIBRATED]
+[    3.171119] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.171123] [kroot][structs] [Phase 2] | STRUCT: mm_struct                   
+[    3.171126] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.171129] [kroot][structs] [Phase 2]   |- mm_bounds              : [ffffffc8533fd780, ffffffc8533fdab0) (816 bytes)
+[    3.171133] [kroot][structs] [Phase 2]   |- mmap                   : +0     (0x0000) [CALIBRATED]
+[    3.171135] [kroot][structs] [Phase 2]   |- arg_start              : +240   (0x00f0) [CALIBRATED]
+[    3.171138] [kroot][structs] [Phase 2]   |- arg_end                : +248   (0x00f8) [CALIBRATED]
+[    3.171141] [kroot][structs] [Phase 2]   |- env_start              : +256   (0x0100) [CALIBRATED]
+[    3.171144] [kroot][structs] [Phase 2]   |- env_end                : +264   (0x0108) [CALIBRATED]
+[    3.171147] [kroot][structs] [Phase 2]   |- exe_file               : +808   (0x0328) [CALIBRATED]
+[    3.171151] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.171153] [kroot][structs] [Phase 2] | STRUCT: signal_struct               
+[    3.171156] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.171159] [kroot][structs] [Phase 2]   |- task_signal            : +1744  (0x06d0) [CALIBRATED]
+[    3.171162] [kroot][structs] [Phase 2]   |- tty                    : +408   (0x0198) [CALIBRATED]
+[    3.171165] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.171167] [kroot][structs] [Phase 2] | STRUCT: tty_struct                  
+[    3.171170] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.171172] [kroot][structs] [Phase 2]   |- has_magic              : 'present'
+[    3.171175] [kroot][structs] [Phase 2]   |- index                  : +32    (0x0020) [CALIBRATED]
+[    3.171178] [kroot][structs] [Phase 2]   |- flags                  : +456   (0x01c8) [CALIBRATED]
+[    3.171181] [kroot][structs] [Phase 2]   |- pty_lock_bit           : -1            [UNRESOLVED]
+[    3.171185] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.171187] [kroot][structs] [Phase 2] | STRUCT: user_namespace              
+[    3.171190] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.171193] [kroot][structs] [Phase 2]   |- user_ns_bounds         : [ffffffa287563438, +0)
+[    3.171196] [kroot][structs] [Phase 2]   |- cred_user_ns           : +136   (0x0088) [CALIBRATED]
+[    3.171199] [kroot][structs] [Phase 2]   |- owner                  : +204   (0x00cc) [CALIBRATED]
+[    3.171202] [kroot][structs] [Phase 2]   |- group                  : +208   (0x00d0) [CALIBRATED]
+[    3.171205] [kroot][structs] [Phase 2]   |- parent                 : +192   (0x00c0) [CALIBRATED]
+[    3.171208] [kroot][structs] [Phase 2]   |- level                  : +200   (0x00c8) [CALIBRATED]
+[    3.171211] [kroot][structs] [Phase 2]   |- init_user_ns           : ffffffa287563438
+[    3.171214] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.171218] [kroot][structs] [Phase 2] | STRUCT: module                      
+[    3.171220] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.171224] [kroot][structs] [Phase 2]   |- name                   : +24    (0x0018) [CALIBRATED]
+[    3.171227] [kroot][structs] [Phase 2]   |- init                   : +368   (0x0170) [CALIBRATED]
+[    3.171230] [kroot][structs] [Phase 2]   |- exit                   : +688   (0x02b0) [CALIBRATED]
+[    3.171233] [kroot][structs] [Phase 2]   |- state                  : +0     (0x0000) [CALIBRATED]
+[    3.171237] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.171240] [kroot][structs] [Phase 2] | STRUCT: syscalls (execve, execveat, prctl)
+[    3.171243] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.171245] [kroot][structs] [Phase 2]   |- sys_execve             : ffffffa285e47854
+[    3.171248] [kroot][structs] [Phase 2]   |- sys_execveat           : ffffffa285e478ac
+[    3.171251] [kroot][structs] [Phase 2]   |- sys_prctl              : ffffffa285cd4558
+[    3.171255] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.171257] [kroot][structs] [Phase 2] | STRUCT: group_info                  
+[    3.171260] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.171264] [kroot][structs] [Phase 2]   |- ngroups                : +4     (0x0004) [CALIBRATED]
+[    3.171266] [kroot][structs] [Phase 2]   |- gid                    : +8     (0x0008) [CALIBRATED]
+[    3.171269] [kroot][structs] [Phase 2]   |- calibrated             : yes
+[    3.171273] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.171275] [kroot][structs] [Phase 2] | STRUCT: selinux                     
+[    3.171278] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.171281] [kroot][structs] [Phase 2]   |- selinux_state_base     : ffffffa28798b390
+[    3.171284] [kroot][structs] [Phase 2]   |- state_ptr              : ffffffa28798b390
+[    3.171287] [kroot][structs] [Phase 2]   |- enforcing              : +0     (0x0000) [CALIBRATED]
+[    3.171289] [kroot][structs] [Phase 2]   |- enforcing_ptr          : ffffffa28798b390
+[    3.171293] [kroot][structs] [Phase 2]   |- initialized            : +2     (0x0002) [CALIBRATED]
+[    3.171296] [kroot][structs] [Phase 2]   |- policy                 : +24    (0x0018) [CALIBRATED]
+[    3.171298] [kroot][structs] [Phase 2]   |- policy_ptr             : ffffffa28798e808
+[    3.171301] [kroot][structs] [Phase 2]   |- policydb               : +8     (0x0008) [CALIBRATED]
+[    3.171304] [kroot][structs] [Phase 2]   |- policydb_ptr           : ffffffa28798e810
+[    3.171307] [kroot][structs] [Phase 2]   |- permissive_map         : +456   (0x01c8) [CALIBRATED]
+[    3.171310] [kroot][structs] [Phase 2]   |- permissive_map_ptr     : ffffffa28798e9d8
+[    3.171312] [kroot][structs] [Phase 2]   |- te_avtab               : -1            [UNRESOLVED]
+[    3.171315] [kroot][structs] [Phase 2]   |- te_avtab_ptr           : 0000000000000000
+[    3.171318] [kroot][structs] [Phase 2]   |- type_attr_map          : -1            [UNRESOLVED]
+[    3.171321] [kroot][structs] [Phase 2]   |- type_attr_map_ptr      : 0000000000000000
+[    3.171324] [kroot][structs] [Phase 2]   |- avc                    : +16    (0x0010) [CALIBRATED]
+[    3.171326] [kroot][structs] [Phase 2]   |- avc_ptr                : ffffffa287989b40
+[    3.171329] [kroot][structs] [Phase 2]   |- avc_slots              : ffffffa287989b48
+[    3.171332] [kroot][structs] [Phase 2]   |- avd_allowed            : +0     (0x0000) [INVARIANT]
+[    3.171335] [kroot][structs] [Phase 2]   |- avd_flags              : +16    (0x0010) [INVARIANT]
+[    3.171338] [kroot][structs] [Phase 2]   |- avc_ssid               : +0     (0x0000) [INVARIANT]
+[    3.171341] [kroot][structs] [Phase 2]   |- avc_tsid               : +4     (0x0004) [INVARIANT]
+[    3.171344] [kroot][structs] [Phase 2]   |- avc_tclass             : +8     (0x0008) [INVARIANT]
+[    3.171347] [kroot][structs] [Phase 2]   |- avc_avd                : +12    (0x000c) [INVARIANT]
+[    3.171350] [kroot][structs] [Phase 2]   |- avc_list               : +40    (0x0028) [INVARIANT]
+[    3.171352] [kroot][structs] [Phase 2]   |- security_compute_av    : ffffffa28604a638
+[    3.171355] [kroot][structs] [Phase 2]   |- avc_ss_reset           : ffffffa28602fa48
+[    3.171358] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.171360] [kroot][structs] [Phase 2] | STRUCT: SoC MMIO & Hardware Registers
+[    3.171363] [kroot][structs] [Phase 2] +------------------------------------------------------------------------------+
+[    3.171366] [kroot][structs] [Phase 2]   |- status                 : 'calibrated'
+[    3.171369] [kroot][structs] [Phase 2]   |- midr                   : 1092604048 (0x411fd090)
+[    3.171372] [kroot][structs] [Phase 2]   |- clusters               : 2 (0x2)
+[    3.171374] [kroot][structs] [Phase 2]   |- freq_lut_off           : 256 (0x100)
+[    3.171377] [kroot][structs] [Phase 2]   |- cpr_pa                 : 0 (0x0)
+[    3.171380] [kroot][structs] [Phase 2]   |- spmi_arbiter_pa        : 29622272 (0x1c40000)
+[    3.171383] [kroot][structs] [Phase 2]   |- tsens_pa               : 71368704 (0x4410000)
+[    3.171386] [kroot][structs] [Phase 2]   |- gpu_kgsl_pa            : 93323264 (0x5900000)
+[    3.171388] [kroot][structs] [Phase 2]   |- rpm_stats_pa           : 73400320 (0x4600000)
+[    3.171391] [kroot][structs] [Phase 2]   |- volt_lut_off           : 512 (0x200)
+[    3.171394] [kroot][structs] [Phase 2]   |- vdd_apc0_mv            : 488 (0x1e8)
+[    3.171397] [kroot][structs] [Phase 2]   |- vbat_mv                : 0 (0x0)
+[    3.171399] [kroot][structs] [Phase 2]   |- tsens_sensors          : 5 (0x5)
+[    3.171402] [kroot][structs] [Phase 2]   |- devfreq_nodes          : 0 (0x0)
+[    3.171405] [kroot][structs] +------------------------------------------------------------------------------+
+[    3.171408] [kroot][structs] Dynamic Struct Differences & Calibration Matrix Complete (Phase 2 Verified)
+[    3.171411] [kroot][structs] ================================================================================
+[    3.171415] [kroot][abi] Dynamic Runtime ABI & Struct Layout Discovery complete (calibrated=true, 100% Universal)
+[    3.171420] [kroot][main] [Phase 2] Verified running host kernel release: 4.19.325-cip137-st21-Sakayori-OC
+[    3.171425] [kroot][main] [Phase 3] sys_call_table verified in hardware MMU (Silicon PA 0041592a00, Walk PA 0041592a00, L2 2MB PMD section)
+[    3.171430] [kroot][keventthread] keventthread: subsystem online \xe2\x80\x94 event registry ready (0 CPU, 0 threads)
+[    3.171467] [kroot][sched_observer] [Sched Observer] kprobes unavailable or cpu_switch_to unanchored, operating in passive direct mode
+[    3.171470] [kroot][sched_observer] [Sched Observer] Silicon Scheduler Observer Subsystem ONLINE
+[    3.171482] [kroot][fs] Procfs root initialized at /proc/kroot (symlink: /proc/kcompat)
+[    3.171495] [kroot][dm] [dm] Pure Ring 0 Device-Mapper Inspector online (/proc/kroot/dm)
+[    3.171502] [kroot][arm64] [Silicon Disasm] security_transition_sid 6-arg (state in X0, out_sid in X5) calibrated via opcode
+[    3.171550] [kroot][selinux] [SELinux Engine] SID probe deferred: policy not yet loaded
+[    3.171587] [kroot][arm64] [Atomic4] Hooked ffffffa28604a638 -> ffffffa28340fdb0 via 4B B-relay @ ffffffa2833a4270 (Bridge @ ffffffa2833a4470)
+[    3.171590] [kroot][selinux] [SELinux Engine] Hooked security_compute_av @ ffffffa28604a638 (trampoline=ffffffa2833a4470)
+[    3.171597] [kroot][arm64] [Atomic4] Hooked ffffffa28604bf48 -> ffffffa2834101f4 via 4B B-relay @ ffffffa2833a4290 (Bridge @ ffffffa2833a44b0)
+[    3.171602] [kroot][selinux] [SELinux Engine] Hooked security_load_policy @ ffffffa28604bf48 (trampoline=ffffffa2833a44b0)
+[    3.171963] [kroot][selinux] [SELinux Engine] Initialized /proc/kroot/selinux/ control plane
+[    3.171967] [kroot][selinux] [SELinux Engine] Sovereign In-Kernel SELinux Policy Engine Ready
+[    3.171971] [kroot][vfs_remap] In-memory VFS Remap online (/proc/kroot/vfs_remap)
+[    3.172229] [kroot][selinux] [SELinux Engine] Flushed kernel AVC cache (2-arg avc=ffffffa287989b40)
+[    3.172310] kroot: Dynamic challenge-response auth engine initialized (/proc/kroot/auth)
+[    3.172316] [kroot][events] [events] Root process access notifier wired into g_arm64_ctx
+[    3.172399] [kroot][allowlist] [allowlist] In-kernel UID allowlist control plane initialized
+[    3.172404] [kroot][sucompat] [sucompat] Systemless SU syscall interception initialized
+[    3.173759] [kroot][vdso_shim] [vDSO Shim] Patched vDSO @ ffffffa286fa0310 (trampoline @ ffffffa286fa0fb0) -> Zero-Disk Root Shim ONLINE
+[    3.174018] [kroot][poly_ns] [ns] probed file_operations offsets: llseek=8 read=16 write=24 release=120
+[    3.174023] [kroot][poly_userns] [userns] root user namespace initialized (inum=4026531837 host_userns=0)
+[    3.174029] [kroot][poly_pidns] [pidns] pure upstream PID_NS engine online (root inum=4026531836, host_pid_ns=polyfilled)
+[    3.174062] [kroot][poly_ipcns] [ipcns] root IPC namespace initialized (inum=4026531839 host_ipc=0 sysvipc=0)
+[    3.174066] [kroot][poly_ns] [ns] upstream namespace engine initialized (pidns+ipcns+userns active)
+[    3.174528] [kroot][poly_fanotify] [fanotify] file_operations calibration incomplete: llseek=8 read=16 write=24 poll=-1 release=120
+[    3.174945] [kroot][hooks] Hooked sys_call_table[5] (setxattr) -> ffffffa2833b761c (orig=ffffffa285e6d280)
+[    3.174950] [kroot][hooks] Hooked sys_call_table[6] (lsetxattr) -> ffffffa2833b7624 (orig=ffffffa285e6d2ac)
+[    3.174956] [kroot][hooks] Hooked sys_call_table[7] (fsetxattr) -> ffffffa2833b762c (orig=ffffffa285e6d2d8)
+[    3.174961] [kroot][hooks] Hooked sys_call_table[8] (getxattr) -> ffffffa2833b7634 (orig=ffffffa285e6d384)
+[    3.174965] [kroot][hooks] Hooked sys_call_table[9] (lgetxattr) -> ffffffa2833b763c (orig=ffffffa285e6d3a8)
+[    3.174970] [kroot][hooks] Hooked sys_call_table[10] (fgetxattr) -> ffffffa2833b7644 (orig=ffffffa285e6d3cc)
+[    3.174975] [kroot][hooks] Hooked sys_call_table[11] (listxattr) -> ffffffa2833b764c (orig=ffffffa285e6d448)
+[    3.174980] [kroot][hooks] Hooked sys_call_table[12] (llistxattr) -> ffffffa2833b7654 (orig=ffffffa285e6d46c)
+[    3.174985] [kroot][hooks] Hooked sys_call_table[25] (fcntl) -> ffffffa2833b765c (orig=ffffffa285e51f80)
+[    3.174990] [kroot][hooks] Hooked sys_call_table[29] (ioctl) -> ffffffa2833b7664 (orig=ffffffa285e549e8)
+[    3.174995] [kroot][hooks] Hooked sys_call_table[35] (unlinkat) -> ffffffa2833b766c (orig=ffffffa285e4dc7c)
+[    3.175000] [kroot][hooks] Hooked sys_call_table[43] (statfs) -> ffffffa2833b7674 (orig=ffffffa285e78c2c)
+[    3.175005] [kroot][hooks] Hooked sys_call_table[48] (faccessat) -> ffffffa2833b767c (orig=ffffffa285e3897c)
+[    3.175010] [kroot][hooks] Hooked sys_call_table[53] (fchmodat) -> ffffffa2833b7684 (orig=ffffffa285e38fe4)
+[    3.175015] [kroot][hooks] Hooked sys_call_table[54] (fchownat) -> ffffffa2833b768c (orig=ffffffa285e392ec)
+[    3.175021] [kroot][hooks] Hooked sys_call_table[56] (openat) -> ffffffa2833b7694 (orig=ffffffa285e39ed8)
+[    3.175025] [kroot][hooks] Hooked sys_call_table[57] (close) -> ffffffa2833b769c (orig=ffffffa285e3a018)
+[    3.175029] [kroot][hooks] Hooked sys_call_table[61] (getdents64) -> ffffffa2833b76a4 (orig=ffffffa285e55330)
+[    3.175034] [kroot][hooks] Hooked sys_call_table[63] (read) -> ffffffa2833b76ac (orig=ffffffa285e3b1f4)
+[    3.175038] [kroot][hooks] Hooked sys_call_table[64] (write) -> ffffffa2833b76b4 (orig=ffffffa285e3b2e4)
+[    3.175043] [kroot][hooks] Hooked sys_call_table[78] (readlinkat) -> ffffffa2833b76bc (orig=ffffffa285e43fcc)
+[    3.175048] [kroot][hooks] Hooked sys_call_table[79] (newfstatat) -> ffffffa2833b76c4 (orig=ffffffa285e43e5c)
+[    3.175053] [kroot][hooks] Hooked sys_call_table[90] (capget) -> ffffffa2833b76cc (orig=ffffffa285cc64f0)
+[    3.175058] [kroot][hooks] Hooked sys_call_table[91] (capset) -> ffffffa2833b76d4 (orig=ffffffa285cc6744)
+[    3.175062] [kroot][hooks] Hooked sys_call_table[93] (exit) -> ffffffa2833b76dc (orig=ffffffa285cbf8b4)
+[    3.175067] [kroot][hooks] Hooked sys_call_table[94] (exit_group) -> ffffffa2833b76e4 (orig=ffffffa285cbf964)
+[    3.175073] [kroot][hooks] Hooked sys_call_table[95] (waitid) -> ffffffa2833b76ec (orig=ffffffa285cbf9a0)
+[    3.175078] [kroot][hooks] Hooked sys_call_table[97] (unshare) -> ffffffa2833b76f4 (orig=ffffffa285cb9fa8)
+[    3.175082] [kroot][hooks] Hooked sys_call_table[117] (ptrace) -> ffffffa2833b76fc (orig=ffffffa285cc8830)
+[    3.175086] [kroot][hooks] Hooked sys_call_table[129] (kill) -> ffffffa2833b7704 (orig=ffffffa285cce41c)
+[    3.175091] [kroot][hooks] Hooked sys_call_table[130] (tkill) -> ffffffa2833b770c (orig=ffffffa285cce9b8)
+[    3.175096] [kroot][hooks] Hooked sys_call_table[131] (tgkill) -> ffffffa2833b7714 (orig=ffffffa285cce8d0)
+[    3.175101] [kroot][hooks] Hooked sys_call_table[142] (reboot) -> ffffffa2833b771c (orig=ffffffa285ce449c)
+[    3.175106] [kroot][hooks] Hooked sys_call_table[143] (setregid) -> ffffffa2833b7724 (orig=ffffffa285cd1b38)
+[    3.175111] [kroot][hooks] Hooked sys_call_table[144] (setgid) -> ffffffa2833b772c (orig=ffffffa285cd1c08)
+[    3.175115] [kroot][hooks] Hooked sys_call_table[145] (setreuid) -> ffffffa2833b7734 (orig=ffffffa285cd1e4c)
+[    3.175120] [kroot][hooks] Hooked sys_call_table[146] (setuid) -> ffffffa2833b773c (orig=ffffffa285cd1f9c)
+[    3.175125] [kroot][hooks] Hooked sys_call_table[147] (setresuid) -> ffffffa2833b7744 (orig=ffffffa285cd2168)
+[    3.175130] [kroot][hooks] Hooked sys_call_table[148] (getresuid) -> ffffffa2833b774c (orig=ffffffa285cd218c)
+[    3.175136] [kroot][hooks] Hooked sys_call_table[149] (setresgid) -> ffffffa2833b7754 (orig=ffffffa285cd2458)
+[    3.175140] [kroot][hooks] Hooked sys_call_table[150] (getresgid) -> ffffffa2833b775c (orig=ffffffa285cd247c)
+[    3.175145] [kroot][hooks] Hooked sys_call_table[151] (setfsuid) -> ffffffa2833b7764 (orig=ffffffa285cd26f4)
+[    3.175151] [kroot][hooks] Hooked sys_call_table[152] (setfsgid) -> ffffffa2833b776c (orig=ffffffa285cd27d0)
+[    3.175156] [kroot][hooks] Hooked sys_call_table[154] (setpgid) -> ffffffa2833b7774 (orig=ffffffa285cd2bfc)
+[    3.175161] [kroot][hooks] Hooked sys_call_table[155] (getpgid) -> ffffffa2833b777c (orig=ffffffa285cd2d74)
+[    3.175166] [kroot][hooks] Hooked sys_call_table[156] (getsid) -> ffffffa2833b7784 (orig=ffffffa285cd2e20)
+[    3.175170] [kroot][hooks] Hooked sys_call_table[157] (setsid) -> ffffffa2833b778c (orig=ffffffa285cd2f64)
+[    3.175175] [kroot][hooks] Hooked sys_call_table[167] (prctl) -> ffffffa2833b7794 (orig=ffffffa285cd4558)
+[    3.175180] [kroot][hooks] Hooked sys_call_table[172] (getpid) -> ffffffa2833b779c (orig=ffffffa285cd27e8)
+[    3.175185] [kroot][hooks] Hooked sys_call_table[173] (getppid) -> ffffffa2833b77a4 (orig=ffffffa285cd2830)
+[    3.175189] [kroot][hooks] Hooked sys_call_table[174] (getuid) -> ffffffa2833b77ac (orig=ffffffa285cd286c)
+[    3.175193] [kroot][hooks] Hooked sys_call_table[175] (geteuid) -> ffffffa2833b77b4 (orig=ffffffa285cd288c)
+[    3.175198] [kroot][hooks] Hooked sys_call_table[176] (getgid) -> ffffffa2833b77bc (orig=ffffffa285cd28ac)
+[    3.175203] [kroot][hooks] Hooked sys_call_table[177] (getegid) -> ffffffa2833b77c4 (orig=ffffffa285cd28cc)
+[    3.175208] [kroot][hooks] Hooked sys_call_table[178] (gettid) -> ffffffa2833b77cc (orig=ffffffa285cd280c)
+[    3.175213] [kroot][hooks] Hooked sys_call_table[186] (msgget) -> ffffffa2833b77d4 (orig=ffffffa285c8d1f4)
+[    3.175217] [kroot][hooks] Hooked sys_call_table[187] (msgctl) -> ffffffa2833b77dc (orig=ffffffa285c8d1fc)
+[    3.175221] [kroot][hooks] Hooked sys_call_table[188] (msgrcv) -> ffffffa2833b77e4 (orig=ffffffa285c8d20c)
+[    3.175227] [kroot][hooks] Hooked sys_call_table[189] (msgsnd) -> ffffffa2833b77ec (orig=ffffffa285c8d21c)
+[    3.175231] [kroot][hooks] Hooked sys_call_table[190] (semget) -> ffffffa2833b77f4 (orig=ffffffa285c8d22c)
+[    3.175235] [kroot][hooks] Hooked sys_call_table[191] (semctl) -> ffffffa2833b77fc (orig=ffffffa285c8d234)
+[    3.175240] [kroot][hooks] Hooked sys_call_table[192] (semtimedop) -> ffffffa2833b7804 (orig=ffffffa285c8d244)
+[    3.175245] [kroot][hooks] Hooked sys_call_table[193] (semop) -> ffffffa2833b780c (orig=ffffffa285c8d254)
+[    3.175249] [kroot][hooks] Hooked sys_call_table[194] (shmget) -> ffffffa2833b7814 (orig=ffffffa285c8d25c)
+[    3.175254] [kroot][hooks] Hooked sys_call_table[195] (shmctl) -> ffffffa2833b781c (orig=ffffffa285c8d264)
+[    3.175258] [kroot][hooks] Hooked sys_call_table[196] (shmat) -> ffffffa2833b7824 (orig=ffffffa285c8d274)
+[    3.175263] [kroot][hooks] Hooked sys_call_table[197] (shmdt) -> ffffffa2833b782c (orig=ffffffa285c8d284)
+[    3.175268] [kroot][hooks] Hooked sys_call_table[198] (socket) -> ffffffa2833b7834 (orig=ffffffa286cb2920)
+[    3.175272] [kroot][hooks] Hooked sys_call_table[200] (bind) -> ffffffa2833b783c (orig=ffffffa286cb2ddc)
+[    3.175277] [kroot][hooks] Hooked sys_call_table[204] (getsockname) -> ffffffa2833b7844 (orig=ffffffa286cb3614)
+[    3.175282] [kroot][hooks] Hooked sys_call_table[206] (sendto) -> ffffffa2833b784c (orig=ffffffa286cb3904)
+[    3.175286] [kroot][hooks] Hooked sys_call_table[207] (recvfrom) -> ffffffa2833b7854 (orig=ffffffa286cb3b0c)
+[    3.175291] [kroot][hooks] Hooked sys_call_table[208] (setsockopt) -> ffffffa2833b785c (orig=ffffffa286cb3b68)
+[    3.175296] [kroot][hooks] Hooked sys_call_table[209] (getsockopt) -> ffffffa2833b7864 (orig=ffffffa286cb3dac)
+[    3.175300] [kroot][hooks] Hooked sys_call_table[211] (sendmsg) -> ffffffa2833b786c (orig=ffffffa286cb4488)
+[    3.175304] [kroot][hooks] Hooked sys_call_table[212] (recvmsg) -> ffffffa2833b7874 (orig=ffffffa286cb4cdc)
+[    3.175309] [kroot][hooks] Hooked sys_call_table[220] (clone) -> ffffffa2833b787c (orig=ffffffa285cb9ab0)
+[    3.175314] [kroot][hooks] Hooked sys_call_table[221] (execve) -> ffffffa2833b7884 (orig=ffffffa285e47854)
+[    3.175319] [kroot][hooks] Hooked sys_call_table[243] (recvmmsg) -> ffffffa2833b788c (orig=ffffffa286cb5138)
+[    3.175324] [kroot][hooks] Hooked sys_call_table[260] (wait4) -> ffffffa2833b7894 (orig=ffffffa285cc00f0)
+[    3.175328] [kroot][hooks] Hooked sys_call_table[262] (fanotify_init) -> ffffffa2833b789c (orig=ffffffa285c8d434)
+[    3.175333] [kroot][hooks] Hooked sys_call_table[263] (fanotify_mark) -> ffffffa2833b78a4 (orig=ffffffa285c8d43c)
+[    3.175337] [kroot][hooks] Hooked sys_call_table[268] (setns) -> ffffffa2833b78ac (orig=ffffffa285ce1d58)
+[    3.175342] [kroot][hooks] Hooked sys_call_table[281] (execveat) -> ffffffa2833b78b4 (orig=ffffffa285e478ac)
+[    3.175347] [kroot][hooks] Hooked sys_call_table[291] (statx) -> ffffffa2833b78bc (orig=ffffffa285e442b8)
+[    3.175353] [kroot][hooks] Hooked sys_call_table[424] (pidfd_send_signal) -> ffffffa2833b78c4 (orig=ffffffa285cce64c)
+[    3.175358] [kroot][hooks] Hooked sys_call_table[434] (pidfd_open) -> ffffffa2833b78cc (orig=ffffffa285cddf28)
+[    3.175362] [kroot][hooks] Hooked sys_call_table[435] (clone3) -> ffffffa2833b78d4 (orig=ffffffa285cb9b38)
+[    3.175366] [kroot][hooks] Sovereign Syscall Table Interception Engine initialized (88 slots armed)
+[    3.175400] [kroot][post_syscall] [Post-Syscall] Mount sanitizer operating in universal VFS fallback mode
+[    3.175403] [kroot][post_syscall] [Post-Syscall] Post-Syscall Return Hijacking Engine ONLINE
+[    3.175409] [kroot][module_loader] Autonomous Module Loader initialized (/proc/kroot/load_modules)
+[    3.175632] [kroot][module_loader] Elevated kthread 'kroot_monitor' (PID 802) to sovereign root
+[    3.175636] [kroot][module_loader] Autonomous Boot Monitor kthread started
+[    3.175859] [kroot][keventthread] Created event worker thread 'kroot_lifecycle' (PID 803)
+[    3.175864] [kroot][keventthread] Disarmed proc tracker 0000000085c12944
+[    3.175867] [kroot][keventthread] Disarmed proc tracker 00000000146bb532
+[    3.175870] [kroot][keventthread] Disarmed proc tracker 00000000544c8ca8
+[    3.175875] [kroot][keventthread] Registered proc tracker 0000000085c12944 (filter='vold_prepare_subdirs', pid=0, mask=0x2000000000000, oneshot=1)
+[    3.175879] [kroot][keventthread] Registered proc tracker 00000000146bb532 (filter='app_process', pid=0, mask=0x2000000000000, oneshot=1)
+[    3.175883] [kroot][keventthread] Registered proc tracker 00000000544c8ca8 (filter='bootanim', pid=0, mask=0x100000000000000, oneshot=1)
+[    3.175886] [kroot][keventthread] Registered Java-style kevent lifecycle listener (00000000da35a142)
+[    3.175889] [kroot][module_loader] [lifecycle] Initialized Java-style keventthread boot lifecycle harness
+[    3.175891] [kroot][module_loader] [lifecycle]   @Override on_fbe_decrypted     -> Event 1: DATA_DECRYPTED
+[    3.175894] [kroot][module_loader] [lifecycle]   @Override on_modules_available -> Fanotify: /data/adb/modules
+[    3.175897] [kroot][module_loader] [lifecycle]   @Override on_zygote_start      -> Event 2: ZYGOTE_START
+[    3.175900] [kroot][module_loader] [lifecycle]   @Override on_boot_complete     -> Event 3: BOOT_COMPLETE
+[    3.175903] [kroot][module_loader] [lifecycle]   @Override on_system_booted     -> Event 4: SYSTEM_BOOTED
+[    3.175907] [kroot][main] Registered panic forensic engine (priority INT_MAX for instant crash capture)
+[    3.176166] [kroot][main] ====================================================
+[    3.176170] [kroot][main] kroot v2.3.295: Sovereign In-Kernel Root Engine ONLINE
+[    3.176173] [kroot][main] Compiled against kernel headers: 7.1.0-4k-g9fb882e31c31 (Dec  7 2026 16:56:49)
+[    3.176176] [kroot][main] Running on host kernel: 4.19.325-cip137-st21-Sakayori-OC
+[    3.176178] [kroot][main] Dynamic In-Kernel SU & VFS Remap Suite Ready
+[    3.176181] [kroot][main] ====================================================
+[    3.176734] early-init: Loaded module '/kroot.ko.xz' (decompressed in RAM) successfully
+[    3.177007] [kroot][sucompat] [sucompat] execve: PID 1 (init) -> '/init.real' (sp=7fedc41de0)
+[    3.224257] [kroot][sucompat] [sucompat] execve: PID 1 (init.real) -> '/system/bin/init' (sp=7fdcf29d20)
+[    3.253938] [kroot][selinux] [SELinux Engine] Intercepted security_load_policy (state=ffffffa28798b390, data=ffffff801425d000, len=610168)
+[    3.266020] [kroot][selinux] [SELinux Engine] Flushed kernel AVC cache (2-arg avc=ffffffa287989b40)
+[    3.266026] [kroot][selinux] [SELinux Engine] Post-load domain resolved: 'u:r:su:s0' -> SID 43 [UNCONFINED]
+[    3.266400] [kroot][selinux] [SELinux Engine] PolicyDB latched: policy=ffffffa28798e808, policydb=ffffffa28798e810, pmap=ffffffa28798e9d8 (off=+456)
+[    3.266491] [kroot][selinux] [SELinux Engine] Flushed kernel AVC cache (2-arg avc=ffffffa287989b40)
+[    3.266783] [kroot][selinux] [SELinux Engine] Flushed kernel AVC cache (2-arg avc=ffffffa287989b40)
+[    3.266786] [kroot][selinux] [SELinux Engine] Relabeled /proc/kroot tree to SID 50 (proc_version)
+[    3.271858] [kroot][sucompat] [sucompat] execve: PID 1 (init) -> '/system/bin/init' (sp=7ff7ff3ee0)
+[    3.328066] [kroot][sucompat] [sucompat] execve: PID 806 (init) -> '/system/bin/init' (sp=7ff5a1c090)
+[    3.332829] [kroot][sucompat] [sucompat] execve: PID 807 (init) -> '/system/bin/ueventd' (sp=7ff5a1b7e0)
+[    3.567691] [kroot][sucompat] [sucompat] execve: PID 817 (init) -> '/system/bin/logd' (sp=7ff5a1b7e0)
+[    3.574557] [kroot][sucompat] [sucompat] execve: PID 824 (init) -> '/system/bin/hwservicemanager' (sp=7ff5a1b7e0)
+[    3.576008] [kroot][sucompat] [sucompat] execve: PID 825 (init) -> '/system/bin/servicemanager' (sp=7ff5a1b7e0)
+[    3.577379] [kroot][sucompat] [sucompat] execve: PID 826 (init) -> '/system/bin/vndservicemanager' (sp=7ff5a1b7e0)
+[    3.579329] [kroot][sucompat] [sucompat] execve: PID 827 (init) -> '/system/bin/keystore2' (sp=7ff5a1b7e0)
+[    3.584235] [kroot][sucompat] [sucompat] execve: PID 831 (init) -> '/system/bin/android.hardware.boot@1.2-service' (sp=7ff5a1b7e0)
+[    3.586475] [kroot][sucompat] [sucompat] execve: PID 832 (init) -> '/system/bin/recovery' (sp=7ff5a1b970)
+[    3.588080] [kroot][sucompat] [sucompat] execve: PID 833 (init) -> '/system/bin/overrideprops.sh' (sp=7ff5a1b7e0)
+[    3.592110] [kroot][sucompat] [sucompat] execve: PID 834 (overrideprops.s) -> '/system/bin/resetprop' (sp=7fea2d68e0)
+[    3.592760] [kroot][sucompat] [sucompat] execve: PID 835 (init) -> '/system/bin/android.hardware.health@2.1-service' (sp=7ff5a1b7e0)
+[    3.594228] [kroot][sucompat] [sucompat] execve: PID 836 (init) -> '/system/bin/variant-script.sh' (sp=7ff5a1b7e0)
+[    3.598126] [kroot][sucompat] [sucompat] execve: PID 837 (variant-script.) -> '/system/bin/getprop' (sp=7fcea6b270)
+[    3.601587] [kroot][sucompat] [sucompat] execve: PID 839 (overrideprops.s) -> '/system/bin/resetprop' (sp=7fea2d68e0)
+[    3.602145] [kroot][sucompat] [sucompat] execve: PID 840 (variant-script.) -> '/system/bin/resetprop' (sp=7fcea6b200)
+[    3.604688] [kroot][sucompat] [sucompat] execve: PID 838 (init) -> '/system/bin/vendor.qti.hardware.vibrator.service' (sp=7ff5a1b7e0)
+[    3.605783] [kroot][sucompat] [sucompat] execve: PID 841 (overrideprops.s) -> '/system/bin/resetprop' (sp=7fea2d68e0)
+[    3.606980] [kroot][sucompat] [sucompat] execve: PID 842 (init) -> '/system/bin/adbd' (sp=7ff5a1b7e0)
+[    3.610657] [kroot][sucompat] [sucompat] execve: PID 844 (overrideprops.s) -> '/system/bin/resetprop' (sp=7fea2d68e0)
+[    3.612736] [kroot][sucompat] [sucompat] execve: PID 843 (variant-script.) -> '/system/bin/resetprop' (sp=7fcea6b200)
+[    3.614830] [kroot][sucompat] [sucompat] execve: PID 845 (overrideprops.s) -> '/system/bin/resetprop' (sp=7fea2d68e0)
+[    3.618982] [kroot][sucompat] [sucompat] execve: PID 846 (overrideprops.s) -> '/system/bin/resetprop' (sp=7fea2d68e0)
+[    3.620119] [kroot][sucompat] [sucompat] execve: PID 847 (variant-script.) -> '/system/bin/resetprop' (sp=7fcea6b200)
+[    3.627382] [kroot][sucompat] [sucompat] execve: PID 848 (variant-script.) -> '/system/bin/resetprop' (sp=7fcea6b200)
+[    3.635148] [kroot][sucompat] [sucompat] execve: PID 849 (variant-script.) -> '/system/bin/resetprop' (sp=7fcea6b200)
+[    3.644624] [kroot][sucompat] [sucompat] execve: PID 855 (variant-script.) -> '/system/bin/resetprop' (sp=7fcea6b200)
+[    3.649112] [kroot][sucompat] [sucompat] execve: PID 862 (variant-script.) -> '/system/bin/resetprop' (sp=7fcea6b200)
+[    3.653567] [kroot][sucompat] [sucompat] execve: PID 863 (variant-script.) -> '/system/bin/resetprop' (sp=7fcea6b200)
+[    3.889957] [kroot][sucompat] [sucompat] execve: PID 881 (init) -> '/system/bin/prepdecrypt.sh' (sp=7ff5a1b7e0)
+[    3.897192] [kroot][sucompat] [sucompat] execve: PID 884 (prepdecrypt.sh) -> '/system/bin/getprop' (sp=7fd58db000)
+[    3.904640] [kroot][sucompat] [sucompat] execve: PID 885 (prepdecrypt.sh) -> '/system/bin/getprop' (sp=7fd58db000)
+[    3.911567] [kroot][sucompat] [sucompat] execve: PID 886 (prepdecrypt.sh) -> '/system/bin/getprop' (sp=7fd58db000)
+[    3.918059] [kroot][sucompat] [sucompat] execve: PID 887 (prepdecrypt.sh) -> '/system/bin/getprop' (sp=7fd58db000)
+[    3.924654] [kroot][sucompat] [sucompat] execve: PID 888 (prepdecrypt.sh) -> '/system/bin/getprop' (sp=7fd58db000)
+[    3.931167] [kroot][sucompat] [sucompat] execve: PID 889 (prepdecrypt.sh) -> '/system/bin/getprop' (sp=7fd58db000)
+[    3.937666] [kroot][sucompat] [sucompat] execve: PID 890 (prepdecrypt.sh) -> '/system/bin/sleep' (sp=7fd58daf90)
+[    4.975871] [kroot][sucompat] [sucompat] execve: PID 896 (prepdecrypt.sh) -> '/system/bin/getprop' (sp=7fd58daa90)
+[    4.982674] [kroot][sucompat] [sucompat] execve: PID 897 (prepdecrypt.sh) -> '/system/bin/getprop' (sp=7fd58db000)
+[    4.989370] [kroot][sucompat] [sucompat] execve: PID 898 (prepdecrypt.sh) -> '/system/bin/getprop' (sp=7fd58dad00)
+[    4.996228] [kroot][sucompat] [sucompat] execve: PID 899 (prepdecrypt.sh) -> '/system/bin/getprop' (sp=7fd58daa90)
+[    5.003792] [kroot][sucompat] [sucompat] execve: PID 900 (prepdecrypt.sh) -> '/system/bin/getprop' (sp=7fd58da790)
+[    5.008191] [kroot][sucompat] [sucompat] execve: PID 901 (prepdecrypt.sh) -> '/system/bin/grep' (sp=7fd58da790)
+[    5.034240] [kroot][sucompat] [sucompat] execve: PID 902 (prepdecrypt.sh) -> '/system/bin/grep' (sp=7fd58da790)
+[    5.071830] [kroot][sucompat] [sucompat] execve: PID 903 (prepdecrypt.sh) -> '/system/bin/resetprop' (sp=7fd58da990)
+[    5.079418] [kroot][sucompat] [sucompat] execve: PID 904 (prepdecrypt.sh) -> '/system/bin/getprop' (sp=7fd58da310)
+[    5.086005] [kroot][sucompat] [sucompat] execve: PID 905 (prepdecrypt.sh) -> '/system/bin/getprop' (sp=7fd58da790)
+[    5.092969] [kroot][sucompat] [sucompat] execve: PID 906 (prepdecrypt.sh) -> '/system/bin/grep' (sp=7fd58d9da0)
+[    5.131433] [kroot][sucompat] [sucompat] execve: PID 907 (prepdecrypt.sh) -> '/system/bin/grep' (sp=7fd58d9da0)
+[    5.169105] [kroot][sucompat] [sucompat] execve: PID 908 (prepdecrypt.sh) -> '/system/bin/setprop' (sp=7fd58d9eb0)
+[    5.175665] [kroot][sucompat] [sucompat] execve: PID 909 (prepdecrypt.sh) -> '/system/bin/getprop' (sp=7fd58d9920)
+[    5.175971] [kroot][sucompat] [sucompat] execve: PID 910 (init) -> '/system/bin/qseecomd' (sp=7ff5a1b7e0)
+[    5.213677] [kroot][sucompat] [sucompat] execve: PID 918 (init) -> '/system/bin/android.hardware.keymaster@4.1-service-qti' (sp=7ff5a1b7e0)
+[    5.214983] [kroot][sucompat] [sucompat] execve: PID 919 (init) -> '/system/bin/android.hardware.gatekeeper@1.0-service-qti' (sp=7ff5a1b7e0)
+[    5.965708] [kroot][sucompat] [sucompat] execve: PID 924 (recovery) -> '/system/bin/fsck.f2fs' (sp=7ff4deea50)
+[    7.077100] [kroot][selinux] [SELinux Engine] Manager UID 10146 discovered (scalar fast-path latched)
+[    7.077111] [kroot][allowlist] [sucompat] Loaded persistent policy from /data/adb/kroot_su_allowlist (entries: 3)
+[    7.149493] [kroot][sucompat] [sucompat] execve: PID 935 (recovery) -> '/system/bin/vold_prepare_subdirs' (sp=7ff4defdc0)
+[    7.151056] [kroot][vfs_remap] Added rule '/system/app/kroot' -> '/data/system/kroot' (flags=0x85, ctx='u:object_r:system_file:s0', sid=379, ro=1)
+[    7.151089] [kroot][vfs_remap] Added rule '/system/app/kroot/kroot.apk' -> '/data/system/kroot/kroot.apk' (flags=0x5, ctx='u:object_r:system_file:s0', sid=379, ro=1)
+[    7.151095] [kroot][manager_install] [manager_install] Direct VFS System-App synthesis active: /system/app/kroot/kroot.apk -> /data/system/kroot/kroot.apk (zero-command native PMS ingest)
+[    7.151436] [kroot][modules] /data/adb/modules detected -> executing autonomous module load
+[    7.151516] [kroot][modules] Discovered 1 entries in /data/adb/modules
+[    7.151712] [kroot][modules] Loading module: debian-nspawn
+[    7.152309] [kroot][vfs_remap] Added rule '/system/bin/debian' -> '/data/adb/modules/debian-nspawn/system/bin/debian' (flags=0x1, ctx='u:object_r:system_file:s0', sid=379, ro=0)
+[    7.152321] [kroot][modules] Injected VFS remap: /system/bin/debian -> /data/adb/modules/debian-nspawn/system/bin/debian
+[    7.152411] [kroot][vfs_remap] Added rule '/system/bin/strace' -> '/data/adb/modules/debian-nspawn/system/bin/strace' (flags=0x1, ctx='u:object_r:system_file:s0', sid=379, ro=0)
+[    7.152446] [kroot][modules] Injected VFS remap: /system/bin/strace -> /data/adb/modules/debian-nspawn/system/bin/strace
+[    7.152508] [kroot][vfs_remap] Added rule '/system/bin/nsenter' -> '/data/adb/modules/debian-nspawn/system/bin/nsenter' (flags=0x1, ctx='u:object_r:system_file:s0', sid=379, ro=0)
+[    7.152513] [kroot][modules] Injected VFS remap: /system/bin/nsenter -> /data/adb/modules/debian-nspawn/system/bin/nsenter
+[    7.152966] [kroot][modules] Module 'debian-nspawn' queued service.sh (15s boot delay)
+[    7.153259] [kroot][module_loader] Spawned kroot_service kthread successfully
+[    7.153271] [kroot][module_loader] Elevated kthread 'kroot_service' (PID 936) to sovereign root
+[    7.154257] [kroot][module_loader] [lifecycle] [Event 1/4] /data FBE decrypted: PID 935 comm='vold_prepare_su' path='/system/bin/vold_prepare_subdirs' (/data storage unlocked)
+[    7.154277] [kroot][module_loader] [lifecycle] Worker 'kroot_lifecycle' processed event: event_id=1, type=5, timestamp=7154240100 ns
+[    7.154641] [kroot][module_loader] [lifecycle] [Fanotify] /data/adb/modules activity (mask=0x21) -> triggering autonomous module handler
+[    7.154655] [kroot][module_loader] [lifecycle] Worker 'kroot_lifecycle' processed event: event_id=0, type=1, timestamp=1796642967555243634 ns
+[    7.154662] [kroot][module_loader] [lifecycle] Worker 'kroot_lifecycle': Fanotify event on '/data/adb/modules' (mask=0x21) processed
+[    7.154668] [kroot][module_loader] [lifecycle] Worker 'kroot_lifecycle' processed event: event_id=0, type=1, timestamp=1796642967555247436 ns
+[    7.154672] [kroot][module_loader] [lifecycle] Worker 'kroot_lifecycle': Fanotify event on '/data/adb/modules' (mask=0x21) processed
+[    8.277064] [kroot][sucompat] [sucompat] execve: PID 944 (recovery) -> '/system/bin/vold_prepare_subdirs' (sp=7ff4dee770)
+[    8.608937] [kroot][sucompat] [sucompat] execve: PID 946 (init) -> '/system/bin/adbd' (sp=7ff5a1bde0)
+[    9.572278] [kroot][sucompat] [sucompat] execve: PID 963 (recovery) -> '/system/bin/sh' (sp=7ff4def9d0)
+[    9.578284] [kroot][sucompat] [sucompat] execve: PID 965 (sh) -> '/system/bin/exfat-fuse' (sp=7ffc523580)
+[   10.869438] [kroot][sucompat] [sucompat] execve: PID 982 (recovery) -> '/system/bin/sh' (sp=7ff4df01b0)
+[   10.875344] [kroot][sucompat] [sucompat] execve: PID 984 (sh) -> '/system/bin/exfat-fuse' (sp=7ff92ff8b0)
+[   11.713357] [kroot][sucompat] [sucompat] execve: PID 1001 (recovery) -> '/system/bin/sh' (sp=7ff4df0280)
+[   11.722157] [kroot][sucompat] [sucompat] execve: PID 1003 (sh) -> '/system/bin/exfat-fuse' (sp=7fc0310ba0)
+[   12.035107] [kroot][sucompat] [sucompat] execve: PID 1010 (recovery) -> '/system/bin/sh' (sp=7ff4df00a0)
+[   12.040912] [kroot][sucompat] [sucompat] execve: PID 1012 (sh) -> '/system/bin/exfat-fuse' (sp=7fd9a332b0)
+[   12.110313] [kroot][sucompat] [sucompat] execve: PID 1015 (recovery) -> '/system/bin/sh' (sp=7ff4df01f0)
+[   12.115440] [kroot][sucompat] [sucompat] execve: PID 1015 (sh) -> '/system/bin/pigz' (sp=7fde4d36c0)
+[   12.139426] [kroot][sucompat] [sucompat] execve: PID 1019 (recovery) -> '/sbin/pigz' (sp=7ff4df02a0)
+[   12.139478] [kroot][sucompat] [sucompat] execve: PID 1019 (recovery) -> '/system/bin/pigz' (sp=7ff4df0290)
+[   12.285969] [kroot][sucompat] [sucompat] execve: PID 1033 (init) -> '/system/bin/adbd' (sp=7ff5a1b7e0)
+[   16.094033] [kroot][sucompat] [sucompat] execve: PID 1046 (adbd) -> '/system/bin/sh' (sp=7fc5d78300)
+[   16.097393] [kroot][sucompat] [sucompat] execve: PID 1046 (sh) -> '/system/bin/dmesg' (sp=7fd1dbad80)
+[   22.240031] [kroot][module_loader] Boot stabilization reached (15s); launching module service.sh scripts
+[   22.240037] [kroot][module_loader] Launching script directly: /data/adb/modules/debian-nspawn/service.sh
+[   22.247277] [kroot][sucompat] [sucompat] execve: PID 1050 (sh) -> '/system/bin/mkdir' (sp=7fc8a79760)
+[   22.272955] [kroot][sucompat] [sucompat] execve: PID 1051 (sh) -> '/system/bin/mv' (sp=7fc8a795e0)
+[   22.307680] [kroot][sucompat] [sucompat] execve: PID 1052 (sh) -> '/system/bin/mv' (sp=7fc8a795e0)
+[   22.345816] [kroot][sucompat] [sucompat] execve: PID 1054 (sh) -> '/system/bin/date' (sp=7fc8a78c60)
+[   22.383760] [kroot][module_loader] [lifecycle] [Fanotify] /data/adb/modules/debian-nspawn/logs/nspawn.log activity (mask=0x100) -> triggering autonomous module handler
+[   22.383779] [kroot][module_loader] [lifecycle] Worker 'kroot_lifecycle' processed event: event_id=0, type=1, timestamp=1796642982784362638 ns
+[   22.383785] [kroot][module_loader] [lifecycle] Worker 'kroot_lifecycle' processed event: event_id=0, type=1, timestamp=1796642982784368628 ns
+[   22.384270] [kroot][sucompat] [sucompat] execve: PID 1055 (sh) -> '/system/bin/printf' (sp=7fc8a79370)
+[   22.422052] [kroot][sucompat] [sucompat] execve: PID 1056 (sh) -> '/system/bin/grep' (sp=7fc8a79160)
+[   22.463892] [kroot][sucompat] [sucompat] execve: PID 1057 (sh) -> '/system/bin/getprop' (sp=7fc8a790e0)
+[   22.470413] [kroot][sucompat] [sucompat] execve: PID 1058 (sh) -> '/system/bin/setprop' (sp=7fc8a795e0)
+[   22.477473] [kroot][sucompat] [sucompat] execve: PID 1059 (sh) -> '/data/system/kroot/busybox' (sp=7fc8a78ef0)
+[   22.507616] [kroot][sucompat] [sucompat] execve: PID 1060 (sh) -> '/system/bin/mv' (sp=7fc8a78d70)
+[   22.546106] [kroot][module_loader] [lifecycle] [Fanotify] /data/adb/modules/debian-nspawn/logs/firewallmon.log activity (mask=0x100) -> triggering autonomous module handler
+[   22.546137] [kroot][module_loader] [lifecycle] Worker 'kroot_lifecycle' processed event: event_id=0, type=1, timestamp=1796642982946711388 ns
+[   22.546145] [kroot][module_loader] [lifecycle] Worker 'kroot_lifecycle' processed event: event_id=0, type=1, timestamp=1796642982946724617 ns
+[   22.546227] [kroot][sucompat] [sucompat] execve: PID 1061 (sh) -> '/data/system/kroot/busybox' (sp=7fc8a78a00)
+[   22.546845] [kroot][sucompat] [sucompat] execve: PID 1063 (sh) -> '/system/bin/date' (sp=7fc8a783f0)
+[   22.552574] [kroot][sucompat] [sucompat] execve: PID 1064 (busybox) -> '/sbin/iptables' (sp=7ff43f8f10)
+[   22.552610] [kroot][sucompat] [sucompat] execve: PID 1064 (busybox) -> '/system/sbin/iptables' (sp=7ff43f8f10)
+[   22.552634] [kroot][sucompat] [sucompat] execve: PID 1064 (busybox) -> '/system/bin/iptables' (sp=7ff43f8f10)
+[   22.552654] [kroot][sucompat] [sucompat] execve: PID 1064 (busybox) -> '/system/xbin/iptables' (sp=7ff43f8f10)
+[   22.552673] [kroot][sucompat] [sucompat] execve: PID 1064 (busybox) -> '/vendor/bin/iptables' (sp=7ff43f8f10)
+[   22.552694] [kroot][sucompat] [sucompat] execve: PID 1064 (busybox) -> '/apex/com.android.runtime/bin/iptables' (sp=7ff43f8f10)
+[   22.552986] [kroot][sucompat] [sucompat] execve: PID 1065 (busybox) -> '/sbin/iptables' (sp=7ff43f8f10)
+[   22.553004] [kroot][sucompat] [sucompat] execve: PID 1065 (busybox) -> '/system/sbin/iptables' (sp=7ff43f8f10)
+[   22.553016] [kroot][sucompat] [sucompat] execve: PID 1065 (busybox) -> '/system/bin/iptables' (sp=7ff43f8f10)
+[   22.553027] [kroot][sucompat] [sucompat] execve: PID 1065 (busybox) -> '/system/xbin/iptables' (sp=7ff43f8f10)
+[   22.553037] [kroot][sucompat] [sucompat] execve: PID 1065 (busybox) -> '/vendor/bin/iptables' (sp=7ff43f8f10)
+[   22.553047] [kroot][sucompat] [sucompat] execve: PID 1065 (busybox) -> '/apex/com.android.runtime/bin/iptables' (sp=7ff43f8f10)
+[   22.553228] [kroot][sucompat] [sucompat] execve: PID 1066 (busybox) -> '/sbin/iptables' (sp=7ff43f8f10)
+[   22.553244] [kroot][sucompat] [sucompat] execve: PID 1066 (busybox) -> '/system/sbin/iptables' (sp=7ff43f8f10)
+[   22.553254] [kroot][sucompat] [sucompat] execve: PID 1066 (busybox) -> '/system/bin/iptables' (sp=7ff43f8f10)
+[   22.553263] [kroot][sucompat] [sucompat] execve: PID 1066 (busybox) -> '/system/xbin/iptables' (sp=7ff43f8f10)
+[   22.553272] [kroot][sucompat] [sucompat] execve: PID 1066 (busybox) -> '/vendor/bin/iptables' (sp=7ff43f8f10)
+[   22.553284] [kroot][sucompat] [sucompat] execve: PID 1066 (busybox) -> '/apex/com.android.runtime/bin/iptables' (sp=7ff43f8f10)
+[   22.553426] [kroot][sucompat] [sucompat] execve: PID 1067 (busybox) -> '/sbin/iptables' (sp=7ff43f8f10)
+[   22.553441] [kroot][sucompat] [sucompat] execve: PID 1067 (busybox) -> '/system/sbin/iptables' (sp=7ff43f8f10)
+[   22.553451] [kroot][sucompat] [sucompat] execve: PID 1067 (busybox) -> '/system/bin/iptables' (sp=7ff43f8f10)
+[   22.553460] [kroot][sucompat] [sucompat] execve: PID 1067 (busybox) -> '/system/xbin/iptables' (sp=7ff43f8f10)
+[   22.553468] [kroot][sucompat] [sucompat] execve: PID 1067 (busybox) -> '/vendor/bin/iptables' (sp=7ff43f8f10)
+[   22.553477] [kroot][sucompat] [sucompat] execve: PID 1067 (busybox) -> '/apex/com.android.runtime/bin/iptables' (sp=7ff43f8f10)
+[   22.553615] [kroot][sucompat] [sucompat] execve: PID 1068 (busybox) -> '/sbin/iptables' (sp=7ff43f8f10)
+[   22.553628] [kroot][sucompat] [sucompat] execve: PID 1068 (busybox) -> '/system/sbin/iptables' (sp=7ff43f8f10)
+[   22.553639] [kroot][sucompat] [sucompat] execve: PID 1068 (busybox) -> '/system/bin/iptables' (sp=7ff43f8f10)
+[   22.553648] [kroot][sucompat] [sucompat] execve: PID 1068 (busybox) -> '/system/xbin/iptables' (sp=7ff43f8f10)
+[   22.553656] [kroot][sucompat] [sucompat] execve: PID 1068 (busybox) -> '/vendor/bin/iptables' (sp=7ff43f8f10)
+[   22.553665] [kroot][sucompat] [sucompat] execve: PID 1068 (busybox) -> '/apex/com.android.runtime/bin/iptables' (sp=7ff43f8f10)
+[   22.553804] [kroot][sucompat] [sucompat] execve: PID 1069 (busybox) -> '/sbin/iptables' (sp=7ff43f8f10)
+[   22.553816] [kroot][sucompat] [sucompat] execve: PID 1069 (busybox) -> '/system/sbin/iptables' (sp=7ff43f8f10)
+[   22.553826] [kroot][sucompat] [sucompat] execve: PID 1069 (busybox) -> '/system/bin/iptables' (sp=7ff43f8f10)
+[   22.553836] [kroot][sucompat] [sucompat] execve: PID 1069 (busybox) -> '/system/xbin/iptables' (sp=7ff43f8f10)
+[   22.553844] [kroot][sucompat] [sucompat] execve: PID 1069 (busybox) -> '/vendor/bin/iptables' (sp=7ff43f8f10)
+[   22.553852] [kroot][sucompat] [sucompat] execve: PID 1069 (busybox) -> '/apex/com.android.runtime/bin/iptables' (sp=7ff43f8f10)
+[   22.553993] [kroot][sucompat] [sucompat] execve: PID 1070 (busybox) -> '/sbin/iptables' (sp=7ff43f8f10)
+[   22.554006] [kroot][sucompat] [sucompat] execve: PID 1070 (busybox) -> '/system/sbin/iptables' (sp=7ff43f8f10)
+[   22.554015] [kroot][sucompat] [sucompat] execve: PID 1070 (busybox) -> '/system/bin/iptables' (sp=7ff43f8f10)
+[   22.554026] [kroot][sucompat] [sucompat] execve: PID 1070 (busybox) -> '/system/xbin/iptables' (sp=7ff43f8f10)
+[   22.554034] [kroot][sucompat] [sucompat] execve: PID 1070 (busybox) -> '/vendor/bin/iptables' (sp=7ff43f8f10)
+[   22.554042] [kroot][sucompat] [sucompat] execve: PID 1070 (busybox) -> '/apex/com.android.runtime/bin/iptables' (sp=7ff43f8f10)
+[   22.554178] [kroot][sucompat] [sucompat] execve: PID 1071 (busybox) -> '/sbin/iptables' (sp=7ff43f8f10)
+[   22.554191] [kroot][sucompat] [sucompat] execve: PID 1071 (busybox) -> '/system/sbin/iptables' (sp=7ff43f8f10)
+[   22.554201] [kroot][sucompat] [sucompat] execve: PID 1071 (busybox) -> '/system/bin/iptables' (sp=7ff43f8f10)
+[   22.554210] [kroot][sucompat] [sucompat] execve: PID 1071 (busybox) -> '/system/xbin/iptables' (sp=7ff43f8f10)
+[   22.554218] [kroot][sucompat] [sucompat] execve: PID 1071 (busybox) -> '/vendor/bin/iptables' (sp=7ff43f8f10)
+[   22.554226] [kroot][sucompat] [sucompat] execve: PID 1071 (busybox) -> '/apex/com.android.runtime/bin/iptables' (sp=7ff43f8f10)
+[   22.554363] [kroot][sucompat] [sucompat] execve: PID 1072 (busybox) -> '/sbin/iptables' (sp=7ff43f8f10)
+[   22.554378] [kroot][sucompat] [sucompat] execve: PID 1072 (busybox) -> '/system/sbin/iptables' (sp=7ff43f8f10)
+[   22.554387] [kroot][sucompat] [sucompat] execve: PID 1072 (busybox) -> '/system/bin/iptables' (sp=7ff43f8f10)
+[   22.554396] [kroot][sucompat] [sucompat] execve: PID 1072 (busybox) -> '/system/xbin/iptables' (sp=7ff43f8f10)
+[   22.554403] [kroot][sucompat] [sucompat] execve: PID 1072 (busybox) -> '/vendor/bin/iptables' (sp=7ff43f8f10)
+[   22.554412] [kroot][sucompat] [sucompat] execve: PID 1072 (busybox) -> '/apex/com.android.runtime/bin/iptables' (sp=7ff43f8f10)
+[   22.554548] [kroot][sucompat] [sucompat] execve: PID 1073 (busybox) -> '/sbin/iptables' (sp=7ff43f8f10)
+[   22.554561] [kroot][sucompat] [sucompat] execve: PID 1073 (busybox) -> '/system/sbin/iptables' (sp=7ff43f8f10)
+[   22.554570] [kroot][sucompat] [sucompat] execve: PID 1073 (busybox) -> '/system/bin/iptables' (sp=7ff43f8f10)
+[   22.554578] [kroot][sucompat] [sucompat] execve: PID 1073 (busybox) -> '/system/xbin/iptables' (sp=7ff43f8f10)
+[   22.554587] [kroot][sucompat] [sucompat] execve: PID 1073 (busybox) -> '/vendor/bin/iptables' (sp=7ff43f8f10)
+[   22.554597] [kroot][sucompat] [sucompat] execve: PID 1073 (busybox) -> '/apex/com.android.runtime/bin/iptables' (sp=7ff43f8f10)
+[   22.554736] [kroot][sucompat] [sucompat] execve: PID 1074 (busybox) -> '/sbin/ip6tables' (sp=7ff43f8f10)
+[   22.554749] [kroot][sucompat] [sucompat] execve: PID 1074 (busybox) -> '/system/sbin/ip6tables' (sp=7ff43f8f10)
+[   22.554759] [kroot][sucompat] [sucompat] execve: PID 1074 (busybox) -> '/system/bin/ip6tables' (sp=7ff43f8f10)
+[   22.554769] [kroot][sucompat] [sucompat] execve: PID 1074 (busybox) -> '/system/xbin/ip6tables' (sp=7ff43f8f10)
+[   22.554777] [kroot][sucompat] [sucompat] execve: PID 1074 (busybox) -> '/vendor/bin/ip6tables' (sp=7ff43f8f10)
+[   22.554785] [kroot][sucompat] [sucompat] execve: PID 1074 (busybox) -> '/apex/com.android.runtime/bin/ip6tables' (sp=7ff43f8f10)
+[   22.554920] [kroot][sucompat] [sucompat] execve: PID 1075 (busybox) -> '/sbin/ip6tables' (sp=7ff43f8f10)
+[   22.554933] [kroot][sucompat] [sucompat] execve: PID 1075 (busybox) -> '/system/sbin/ip6tables' (sp=7ff43f8f10)
+[   22.554942] [kroot][sucompat] [sucompat] execve: PID 1075 (busybox) -> '/system/bin/ip6tables' (sp=7ff43f8f10)
+[   22.554952] [kroot][sucompat] [sucompat] execve: PID 1075 (busybox) -> '/system/xbin/ip6tables' (sp=7ff43f8f10)
+[   22.554960] [kroot][sucompat] [sucompat] execve: PID 1075 (busybox) -> '/vendor/bin/ip6tables' (sp=7ff43f8f10)
+[   22.554967] [kroot][sucompat] [sucompat] execve: PID 1075 (busybox) -> '/apex/com.android.runtime/bin/ip6tables' (sp=7ff43f8f10)
+[   22.555105] [kroot][sucompat] [sucompat] execve: PID 1076 (busybox) -> '/sbin/ip6tables' (sp=7ff43f8f10)
+[   22.555118] [kroot][sucompat] [sucompat] execve: PID 1076 (busybox) -> '/system/sbin/ip6tables' (sp=7ff43f8f10)
+[   22.555128] [kroot][sucompat] [sucompat] execve: PID 1076 (busybox) -> '/system/bin/ip6tables' (sp=7ff43f8f10)
+[   22.555137] [kroot][sucompat] [sucompat] execve: PID 1076 (busybox) -> '/system/xbin/ip6tables' (sp=7ff43f8f10)
+[   22.555147] [kroot][sucompat] [sucompat] execve: PID 1076 (busybox) -> '/vendor/bin/ip6tables' (sp=7ff43f8f10)
+[   22.555157] [kroot][sucompat] [sucompat] execve: PID 1076 (busybox) -> '/apex/com.android.runtime/bin/ip6tables' (sp=7ff43f8f10)
+[   22.555297] [kroot][sucompat] [sucompat] execve: PID 1077 (busybox) -> '/sbin/ip6tables' (sp=7ff43f8f10)
+[   22.555311] [kroot][sucompat] [sucompat] execve: PID 1077 (busybox) -> '/system/sbin/ip6tables' (sp=7ff43f8f10)
+[   22.555321] [kroot][sucompat] [sucompat] execve: PID 1077 (busybox) -> '/system/bin/ip6tables' (sp=7ff43f8f10)
+[   22.555331] [kroot][sucompat] [sucompat] execve: PID 1077 (busybox) -> '/system/xbin/ip6tables' (sp=7ff43f8f10)
+[   22.555339] [kroot][sucompat] [sucompat] execve: PID 1077 (busybox) -> '/vendor/bin/ip6tables' (sp=7ff43f8f10)
+[   22.555347] [kroot][sucompat] [sucompat] execve: PID 1077 (busybox) -> '/apex/com.android.runtime/bin/ip6tables' (sp=7ff43f8f10)
+[   22.555482] [kroot][sucompat] [sucompat] execve: PID 1078 (busybox) -> '/sbin/ip6tables' (sp=7ff43f8f10)
+[   22.555495] [kroot][sucompat] [sucompat] execve: PID 1078 (busybox) -> '/system/sbin/ip6tables' (sp=7ff43f8f10)
+[   22.555504] [kroot][sucompat] [sucompat] execve: PID 1078 (busybox) -> '/system/bin/ip6tables' (sp=7ff43f8f10)
+[   22.555513] [kroot][sucompat] [sucompat] execve: PID 1078 (busybox) -> '/system/xbin/ip6tables' (sp=7ff43f8f10)
+[   22.555521] [kroot][sucompat] [sucompat] execve: PID 1078 (busybox) -> '/vendor/bin/ip6tables' (sp=7ff43f8f10)
+[   22.555530] [kroot][sucompat] [sucompat] execve: PID 1078 (busybox) -> '/apex/com.android.runtime/bin/ip6tables' (sp=7ff43f8f10)
+[   22.555676] [kroot][sucompat] [sucompat] execve: PID 1079 (busybox) -> '/sbin/ip6tables' (sp=7ff43f8f10)
+[   22.555689] [kroot][sucompat] [sucompat] execve: PID 1079 (busybox) -> '/system/sbin/ip6tables' (sp=7ff43f8f10)
+[   22.555698] [kroot][sucompat] [sucompat] execve: PID 1079 (busybox) -> '/system/bin/ip6tables' (sp=7ff43f8f10)
+[   22.555707] [kroot][sucompat] [sucompat] execve: PID 1079 (busybox) -> '/system/xbin/ip6tables' (sp=7ff43f8f10)
+[   22.555715] [kroot][sucompat] [sucompat] execve: PID 1079 (busybox) -> '/vendor/bin/ip6tables' (sp=7ff43f8f10)
+[   22.555723] [kroot][sucompat] [sucompat] execve: PID 1079 (busybox) -> '/apex/com.android.runtime/bin/ip6tables' (sp=7ff43f8f10)
+[   22.555861] [kroot][sucompat] [sucompat] execve: PID 1080 (busybox) -> '/sbin/ip6tables' (sp=7ff43f8f10)
+[   22.555874] [kroot][sucompat] [sucompat] execve: PID 1080 (busybox) -> '/system/sbin/ip6tables' (sp=7ff43f8f10)
+[   22.555885] [kroot][sucompat] [sucompat] execve: PID 1080 (busybox) -> '/system/bin/ip6tables' (sp=7ff43f8f10)
+[   22.555896] [kroot][sucompat] [sucompat] execve: PID 1080 (busybox) -> '/system/xbin/ip6tables' (sp=7ff43f8f10)
+[   22.555905] [kroot][sucompat] [sucompat] execve: PID 1080 (busybox) -> '/vendor/bin/ip6tables' (sp=7ff43f8f10)
+[   22.555913] [kroot][sucompat] [sucompat] execve: PID 1080 (busybox) -> '/apex/com.android.runtime/bin/ip6tables' (sp=7ff43f8f10)
+[   22.556065] [kroot][sucompat] [sucompat] execve: PID 1081 (busybox) -> '/sbin/ip6tables' (sp=7ff43f8f10)
+[   22.556077] [kroot][sucompat] [sucompat] execve: PID 1081 (busybox) -> '/system/sbin/ip6tables' (sp=7ff43f8f10)
+[   22.556086] [kroot][sucompat] [sucompat] execve: PID 1081 (busybox) -> '/system/bin/ip6tables' (sp=7ff43f8f10)
+[   22.556095] [kroot][sucompat] [sucompat] execve: PID 1081 (busybox) -> '/system/xbin/ip6tables' (sp=7ff43f8f10)
+[   22.556103] [kroot][sucompat] [sucompat] execve: PID 1081 (busybox) -> '/vendor/bin/ip6tables' (sp=7ff43f8f10)
+[   22.556111] [kroot][sucompat] [sucompat] execve: PID 1081 (busybox) -> '/apex/com.android.runtime/bin/ip6tables' (sp=7ff43f8f10)
+[   22.556307] [kroot][sucompat] [sucompat] execve: PID 1082 (busybox) -> '/sbin/ip6tables' (sp=7ff43f8ea0)
+[   22.556329] [kroot][sucompat] [sucompat] execve: PID 1082 (busybox) -> '/system/sbin/ip6tables' (sp=7ff43f8ea0)
+[   22.556339] [kroot][sucompat] [sucompat] execve: PID 1082 (busybox) -> '/system/bin/ip6tables' (sp=7ff43f8ea0)
+[   22.556349] [kroot][sucompat] [sucompat] execve: PID 1082 (busybox) -> '/system/xbin/ip6tables' (sp=7ff43f8ea0)
+[   22.556357] [kroot][sucompat] [sucompat] execve: PID 1082 (busybox) -> '/vendor/bin/ip6tables' (sp=7ff43f8ea0)
+[   22.556366] [kroot][sucompat] [sucompat] execve: PID 1082 (busybox) -> '/apex/com.android.runtime/bin/ip6tables' (sp=7ff43f8ea0)
+[   22.556562] [kroot][sucompat] [sucompat] execve: PID 1083 (busybox) -> '/sbin/ip6tables' (sp=7ff43f8ea0)
+[   22.556593] [kroot][sucompat] [sucompat] execve: PID 1083 (busybox) -> '/system/sbin/ip6tables' (sp=7ff43f8ea0)
+[   22.556611] [kroot][sucompat] [sucompat] execve: PID 1083 (busybox) -> '/system/bin/ip6tables' (sp=7ff43f8ea0)
+[   22.556630] [kroot][sucompat] [sucompat] execve: PID 1083 (busybox) -> '/system/xbin/ip6tables' (sp=7ff43f8ea0)
+[   22.556649] [kroot][sucompat] [sucompat] execve: PID 1083 (busybox) -> '/vendor/bin/ip6tables' (sp=7ff43f8ea0)
+[   22.556667] [kroot][sucompat] [sucompat] execve: PID 1083 (busybox) -> '/apex/com.android.runtime/bin/ip6tables' (sp=7ff43f8ea0)
+[   22.556872] [kroot][sucompat] [sucompat] execve: PID 1084 (busybox) -> '/sbin/iptables' (sp=7ff43f8f40)
+[   22.556889] [kroot][sucompat] [sucompat] execve: PID 1084 (busybox) -> '/system/sbin/iptables' (sp=7ff43f8f40)
+[   22.556900] [kroot][sucompat] [sucompat] execve: PID 1084 (busybox) -> '/system/bin/iptables' (sp=7ff43f8f40)
+[   22.556910] [kroot][sucompat] [sucompat] execve: PID 1084 (busybox) -> '/system/xbin/iptables' (sp=7ff43f8f40)
+[   22.556919] [kroot][sucompat] [sucompat] execve: PID 1084 (busybox) -> '/vendor/bin/iptables' (sp=7ff43f8f40)
+[   22.556930] [kroot][sucompat] [sucompat] execve: PID 1084 (busybox) -> '/apex/com.android.runtime/bin/iptables' (sp=7ff43f8f40)
+[   22.557059] [kroot][sucompat] [sucompat] execve: PID 1085 (busybox) -> '/sbin/iptables' (sp=7ff43f8f40)
+[   22.557074] [kroot][sucompat] [sucompat] execve: PID 1085 (busybox) -> '/system/sbin/iptables' (sp=7ff43f8f40)
+[   22.557084] [kroot][sucompat] [sucompat] execve: PID 1085 (busybox) -> '/system/bin/iptables' (sp=7ff43f8f40)
+[   22.557093] [kroot][sucompat] [sucompat] execve: PID 1085 (busybox) -> '/system/xbin/iptables' (sp=7ff43f8f40)
+[   22.557101] [kroot][sucompat] [sucompat] execve: PID 1085 (busybox) -> '/vendor/bin/iptables' (sp=7ff43f8f40)
+[   22.557112] [kroot][sucompat] [sucompat] execve: PID 1085 (busybox) -> '/apex/com.android.runtime/bin/iptables' (sp=7ff43f8f40)
+[   22.557237] [kroot][sucompat] [sucompat] execve: PID 1086 (busybox) -> '/sbin/iptables' (sp=7ff43f8f40)
+[   22.557252] [kroot][sucompat] [sucompat] execve: PID 1086 (busybox) -> '/system/sbin/iptables' (sp=7ff43f8f40)
+[   22.557262] [kroot][sucompat] [sucompat] execve: PID 1086 (busybox) -> '/system/bin/iptables' (sp=7ff43f8f40)
+[   22.557272] [kroot][sucompat] [sucompat] execve: PID 1086 (busybox) -> '/system/xbin/iptables' (sp=7ff43f8f40)
+[   22.557280] [kroot][sucompat] [sucompat] execve: PID 1086 (busybox) -> '/vendor/bin/iptables' (sp=7ff43f8f40)
+[   22.557290] [kroot][sucompat] [sucompat] execve: PID 1086 (busybox) -> '/apex/com.android.runtime/bin/iptables' (sp=7ff43f8f40)
+[   22.557415] [kroot][sucompat] [sucompat] execve: PID 1087 (busybox) -> '/sbin/iptables' (sp=7ff43f8f40)
+[   22.557431] [kroot][sucompat] [sucompat] execve: PID 1087 (busybox) -> '/system/sbin/iptables' (sp=7ff43f8f40)
+[   22.557443] [kroot][sucompat] [sucompat] execve: PID 1087 (busybox) -> '/system/bin/iptables' (sp=7ff43f8f40)
+[   22.557453] [kroot][sucompat] [sucompat] execve: PID 1087 (busybox) -> '/system/xbin/iptables' (sp=7ff43f8f40)
+[   22.557461] [kroot][sucompat] [sucompat] execve: PID 1087 (busybox) -> '/vendor/bin/iptables' (sp=7ff43f8f40)
+[   22.557469] [kroot][sucompat] [sucompat] execve: PID 1087 (busybox) -> '/apex/com.android.runtime/bin/iptables' (sp=7ff43f8f40)
+[   22.557600] [kroot][sucompat] [sucompat] execve: PID 1088 (busybox) -> '/sbin/iptables' (sp=7ff43f8f40)
+[   22.557614] [kroot][sucompat] [sucompat] execve: PID 1088 (busybox) -> '/system/sbin/iptables' (sp=7ff43f8f40)
+[   22.557624] [kroot][sucompat] [sucompat] execve: PID 1088 (busybox) -> '/system/bin/iptables' (sp=7ff43f8f40)
+[   22.557632] [kroot][sucompat] [sucompat] execve: PID 1088 (busybox) -> '/system/xbin/iptables' (sp=7ff43f8f40)
+[   22.557641] [kroot][sucompat] [sucompat] execve: PID 1088 (busybox) -> '/vendor/bin/iptables' (sp=7ff43f8f40)
+[   22.557650] [kroot][sucompat] [sucompat] execve: PID 1088 (busybox) -> '/apex/com.android.runtime/bin/iptables' (sp=7ff43f8f40)
+[   22.557776] [kroot][sucompat] [sucompat] execve: PID 1089 (busybox) -> '/sbin/iptables' (sp=7ff43f8f40)
+[   22.557793] [kroot][sucompat] [sucompat] execve: PID 1089 (busybox) -> '/system/sbin/iptables' (sp=7ff43f8f40)
+[   22.557804] [kroot][sucompat] [sucompat] execve: PID 1089 (busybox) -> '/system/bin/iptables' (sp=7ff43f8f40)
+[   22.557812] [kroot][sucompat] [sucompat] execve: PID 1089 (busybox) -> '/system/xbin/iptables' (sp=7ff43f8f40)
+[   22.557822] [kroot][sucompat] [sucompat] execve: PID 1089 (busybox) -> '/vendor/bin/iptables' (sp=7ff43f8f40)
+[   22.557832] [kroot][sucompat] [sucompat] execve: PID 1089 (busybox) -> '/apex/com.android.runtime/bin/iptables' (sp=7ff43f8f40)
+[   22.557955] [kroot][sucompat] [sucompat] execve: PID 1090 (busybox) -> '/sbin/iptables' (sp=7ff43f8f40)
+[   22.557969] [kroot][sucompat] [sucompat] execve: PID 1090 (busybox) -> '/system/sbin/iptables' (sp=7ff43f8f40)
+[   22.557979] [kroot][sucompat] [sucompat] execve: PID 1090 (busybox) -> '/system/bin/iptables' (sp=7ff43f8f40)
+[   22.557991] [kroot][sucompat] [sucompat] execve: PID 1090 (busybox) -> '/system/xbin/iptables' (sp=7ff43f8f40)
+[   22.557999] [kroot][sucompat] [sucompat] execve: PID 1090 (busybox) -> '/vendor/bin/iptables' (sp=7ff43f8f40)
+[   22.558008] [kroot][sucompat] [sucompat] execve: PID 1090 (busybox) -> '/apex/com.android.runtime/bin/iptables' (sp=7ff43f8f40)
+[   22.558133] [kroot][sucompat] [sucompat] execve: PID 1091 (busybox) -> '/sbin/iptables' (sp=7ff43f8f40)
+[   22.558148] [kroot][sucompat] [sucompat] execve: PID 1091 (busybox) -> '/system/sbin/iptables' (sp=7ff43f8f40)
+[   22.558159] [kroot][sucompat] [sucompat] execve: PID 1091 (busybox) -> '/system/bin/iptables' (sp=7ff43f8f40)
+[   22.558168] [kroot][sucompat] [sucompat] execve: PID 1091 (busybox) -> '/system/xbin/iptables' (sp=7ff43f8f40)
+[   22.558177] [kroot][sucompat] [sucompat] execve: PID 1091 (busybox) -> '/vendor/bin/iptables' (sp=7ff43f8f40)
+[   22.558186] [kroot][sucompat] [sucompat] execve: PID 1091 (busybox) -> '/apex/com.android.runtime/bin/iptables' (sp=7ff43f8f40)
+[   22.558315] [kroot][sucompat] [sucompat] execve: PID 1092 (busybox) -> '/sbin/iptables' (sp=7ff43f8f40)
+[   22.558329] [kroot][sucompat] [sucompat] execve: PID 1092 (busybox) -> '/system/sbin/iptables' (sp=7ff43f8f40)
+[   22.558339] [kroot][sucompat] [sucompat] execve: PID 1092 (busybox) -> '/system/bin/iptables' (sp=7ff43f8f40)
+[   22.558351] [kroot][sucompat] [sucompat] execve: PID 1092 (busybox) -> '/system/xbin/iptables' (sp=7ff43f8f40)
+[   22.558360] [kroot][sucompat] [sucompat] execve: PID 1092 (busybox) -> '/vendor/bin/iptables' (sp=7ff43f8f40)
+[   22.558370] [kroot][sucompat] [sucompat] execve: PID 1092 (busybox) -> '/apex/com.android.runtime/bin/iptables' (sp=7ff43f8f40)
+[   22.558492] [kroot][sucompat] [sucompat] execve: PID 1093 (busybox) -> '/sbin/iptables' (sp=7ff43f8f40)
+[   22.558508] [kroot][sucompat] [sucompat] execve: PID 1093 (busybox) -> '/system/sbin/iptables' (sp=7ff43f8f40)
+[   22.558518] [kroot][sucompat] [sucompat] execve: PID 1093 (busybox) -> '/system/bin/iptables' (sp=7ff43f8f40)
+[   22.558527] [kroot][sucompat] [sucompat] execve: PID 1093 (busybox) -> '/system/xbin/iptables' (sp=7ff43f8f40)
+[   22.558537] [kroot][sucompat] [sucompat] execve: PID 1093 (busybox) -> '/vendor/bin/iptables' (sp=7ff43f8f40)
+[   22.558546] [kroot][sucompat] [sucompat] execve: PID 1093 (busybox) -> '/apex/com.android.runtime/bin/iptables' (sp=7ff43f8f40)
+[   22.558685] [kroot][sucompat] [sucompat] execve: PID 1094 (busybox) -> '/sbin/ip6tables' (sp=7ff43f8f40)
+[   22.558700] [kroot][sucompat] [sucompat] execve: PID 1094 (busybox) -> '/system/sbin/ip6tables' (sp=7ff43f8f40)
+[   22.558709] [kroot][sucompat] [sucompat] execve: PID 1094 (busybox) -> '/system/bin/ip6tables' (sp=7ff43f8f40)
+[   22.558719] [kroot][sucompat] [sucompat] execve: PID 1094 (busybox) -> '/system/xbin/ip6tables' (sp=7ff43f8f40)
+[   22.558727] [kroot][sucompat] [sucompat] execve: PID 1094 (busybox) -> '/vendor/bin/ip6tables' (sp=7ff43f8f40)
+[   22.558736] [kroot][sucompat] [sucompat] execve: PID 1094 (busybox) -> '/apex/com.android.runtime/bin/ip6tables' (sp=7ff43f8f40)
+[   22.558859] [kroot][sucompat] [sucompat] execve: PID 1095 (busybox) -> '/sbin/ip6tables' (sp=7ff43f8f40)
+[   22.558875] [kroot][sucompat] [sucompat] execve: PID 1095 (busybox) -> '/system/sbin/ip6tables' (sp=7ff43f8f40)
+[   22.558886] [kroot][sucompat] [sucompat] execve: PID 1095 (busybox) -> '/system/bin/ip6tables' (sp=7ff43f8f40)
+[   22.558895] [kroot][sucompat] [sucompat] execve: PID 1095 (busybox) -> '/system/xbin/ip6tables' (sp=7ff43f8f40)
+[   22.558904] [kroot][sucompat] [sucompat] execve: PID 1095 (busybox) -> '/vendor/bin/ip6tables' (sp=7ff43f8f40)
+[   22.558916] [kroot][sucompat] [sucompat] execve: PID 1095 (busybox) -> '/apex/com.android.runtime/bin/ip6tables' (sp=7ff43f8f40)
+[   22.559041] [kroot][sucompat] [sucompat] execve: PID 1096 (busybox) -> '/sbin/ip6tables' (sp=7ff43f8f40)
+[   22.559055] [kroot][sucompat] [sucompat] execve: PID 1096 (busybox) -> '/system/sbin/ip6tables' (sp=7ff43f8f40)
+[   22.559065] [kroot][sucompat] [sucompat] execve: PID 1096 (busybox) -> '/system/bin/ip6tables' (sp=7ff43f8f40)
+[   22.559074] [kroot][sucompat] [sucompat] execve: PID 1096 (busybox) -> '/system/xbin/ip6tables' (sp=7ff43f8f40)
+[   22.559082] [kroot][sucompat] [sucompat] execve: PID 1096 (busybox) -> '/vendor/bin/ip6tables' (sp=7ff43f8f40)
+[   22.559091] [kroot][sucompat] [sucompat] execve: PID 1096 (busybox) -> '/apex/com.android.runtime/bin/ip6tables' (sp=7ff43f8f40)
+[   22.559213] [kroot][sucompat] [sucompat] execve: PID 1097 (busybox) -> '/sbin/ip6tables' (sp=7ff43f8f40)
+[   22.559228] [kroot][sucompat] [sucompat] execve: PID 1097 (busybox) -> '/system/sbin/ip6tables' (sp=7ff43f8f40)
+[   22.559238] [kroot][sucompat] [sucompat] execve: PID 1097 (busybox) -> '/system/bin/ip6tables' (sp=7ff43f8f40)
+[   22.559247] [kroot][sucompat] [sucompat] execve: PID 1097 (busybox) -> '/system/xbin/ip6tables' (sp=7ff43f8f40)
+[   22.559255] [kroot][sucompat] [sucompat] execve: PID 1097 (busybox) -> '/vendor/bin/ip6tables' (sp=7ff43f8f40)
+[   22.559263] [kroot][sucompat] [sucompat] execve: PID 1097 (busybox) -> '/apex/com.android.runtime/bin/ip6tables' (sp=7ff43f8f40)
+[   22.559385] [kroot][sucompat] [sucompat] execve: PID 1098 (busybox) -> '/sbin/ip6tables' (sp=7ff43f8f40)
+[   22.559399] [kroot][sucompat] [sucompat] execve: PID 1098 (busybox) -> '/system/sbin/ip6tables' (sp=7ff43f8f40)
+[   22.559409] [kroot][sucompat] [sucompat] execve: PID 1098 (busybox) -> '/system/bin/ip6tables' (sp=7ff43f8f40)
+[   22.559418] [kroot][sucompat] [sucompat] execve: PID 1098 (busybox) -> '/system/xbin/ip6tables' (sp=7ff43f8f40)
+[   22.559426] [kroot][sucompat] [sucompat] execve: PID 1098 (busybox) -> '/vendor/bin/ip6tables' (sp=7ff43f8f40)
+[   22.559437] [kroot][sucompat] [sucompat] execve: PID 1098 (busybox) -> '/apex/com.android.runtime/bin/ip6tables' (sp=7ff43f8f40)
+[   22.559561] [kroot][sucompat] [sucompat] execve: PID 1099 (busybox) -> '/sbin/ip6tables' (sp=7ff43f8f40)
+[   22.559577] [kroot][sucompat] [sucompat] execve: PID 1099 (busybox) -> '/system/sbin/ip6tables' (sp=7ff43f8f40)
+[   22.559587] [kroot][sucompat] [sucompat] execve: PID 1099 (busybox) -> '/system/bin/ip6tables' (sp=7ff43f8f40)
+[   22.559596] [kroot][sucompat] [sucompat] execve: PID 1099 (busybox) -> '/system/xbin/ip6tables' (sp=7ff43f8f40)
+[   22.559604] [kroot][sucompat] [sucompat] execve: PID 1099 (busybox) -> '/vendor/bin/ip6tables' (sp=7ff43f8f40)
+[   22.559612] [kroot][sucompat] [sucompat] execve: PID 1099 (busybox) -> '/apex/com.android.runtime/bin/ip6tables' (sp=7ff43f8f40)
+[   22.559736] [kroot][sucompat] [sucompat] execve: PID 1100 (busybox) -> '/sbin/ip6tables' (sp=7ff43f8f40)
+[   22.559750] [kroot][sucompat] [sucompat] execve: PID 1100 (busybox) -> '/system/sbin/ip6tables' (sp=7ff43f8f40)
+[   22.559760] [kroot][sucompat] [sucompat] execve: PID 1100 (busybox) -> '/system/bin/ip6tables' (sp=7ff43f8f40)
+[   22.559769] [kroot][sucompat] [sucompat] execve: PID 1100 (busybox) -> '/system/xbin/ip6tables' (sp=7ff43f8f40)
+[   22.559778] [kroot][sucompat] [sucompat] execve: PID 1100 (busybox) -> '/vendor/bin/ip6tables' (sp=7ff43f8f40)
+[   22.559787] [kroot][sucompat] [sucompat] execve: PID 1100 (busybox) -> '/apex/com.android.runtime/bin/ip6tables' (sp=7ff43f8f40)
+[   22.559912] [kroot][sucompat] [sucompat] execve: PID 1101 (busybox) -> '/sbin/ip6tables' (sp=7ff43f8f40)
+[   22.559927] [kroot][sucompat] [sucompat] execve: PID 1101 (busybox) -> '/system/sbin/ip6tables' (sp=7ff43f8f40)
+[   22.559937] [kroot][sucompat] [sucompat] execve: PID 1101 (busybox) -> '/system/bin/ip6tables' (sp=7ff43f8f40)
+[   22.559946] [kroot][sucompat] [sucompat] execve: PID 1101 (busybox) -> '/system/xbin/ip6tables' (sp=7ff43f8f40)
+[   22.559955] [kroot][sucompat] [sucompat] execve: PID 1101 (busybox) -> '/vendor/bin/ip6tables' (sp=7ff43f8f40)
+[   22.559963] [kroot][sucompat] [sucompat] execve: PID 1101 (busybox) -> '/apex/com.android.runtime/bin/ip6tables' (sp=7ff43f8f40)
+[   22.560092] [kroot][sucompat] [sucompat] execve: PID 1102 (busybox) -> '/sbin/ip6tables' (sp=7ff43f8ea0)
+[   22.560106] [kroot][sucompat] [sucompat] execve: PID 1102 (busybox) -> '/system/sbin/ip6tables' (sp=7ff43f8ea0)
+[   22.560117] [kroot][sucompat] [sucompat] execve: PID 1102 (busybox) -> '/system/bin/ip6tables' (sp=7ff43f8ea0)
+[   22.560127] [kroot][sucompat] [sucompat] execve: PID 1102 (busybox) -> '/system/xbin/ip6tables' (sp=7ff43f8ea0)
+[   22.560135] [kroot][sucompat] [sucompat] execve: PID 1102 (busybox) -> '/vendor/bin/ip6tables' (sp=7ff43f8ea0)
+[   22.560144] [kroot][sucompat] [sucompat] execve: PID 1102 (busybox) -> '/apex/com.android.runtime/bin/ip6tables' (sp=7ff43f8ea0)
+[   22.560265] [kroot][sucompat] [sucompat] execve: PID 1103 (busybox) -> '/sbin/ip6tables' (sp=7ff43f8ea0)
+[   22.560280] [kroot][sucompat] [sucompat] execve: PID 1103 (busybox) -> '/system/sbin/ip6tables' (sp=7ff43f8ea0)
+[   22.560289] [kroot][sucompat] [sucompat] execve: PID 1103 (busybox) -> '/system/bin/ip6tables' (sp=7ff43f8ea0)
+[   22.560299] [kroot][sucompat] [sucompat] execve: PID 1103 (busybox) -> '/system/xbin/ip6tables' (sp=7ff43f8ea0)
+[   22.560307] [kroot][sucompat] [sucompat] execve: PID 1103 (busybox) -> '/vendor/bin/ip6tables' (sp=7ff43f8ea0)
+[   22.560315] [kroot][sucompat] [sucompat] execve: PID 1103 (busybox) -> '/apex/com.android.runtime/bin/ip6tables' (sp=7ff43f8ea0)
+[   22.587378] [kroot][module_loader] [lifecycle] [Fanotify] /data/adb/modules/debian-nspawn/logs/nspawn.log activity (mask=0x100) -> triggering autonomous module handler
+[   22.587406] [kroot][module_loader] [lifecycle] Worker 'kroot_lifecycle' processed event: event_id=0, type=1, timestamp=1796642982987979878 ns
+[   22.587416] [kroot][module_loader] [lifecycle] Worker 'kroot_lifecycle' processed event: event_id=0, type=1, timestamp=1796642982987987065 ns
+[   22.587846] [kroot][sucompat] [sucompat] execve: PID 1104 (sh) -> '/system/bin/printf' (sp=7fc8a78b00)
+[   22.624635] [kroot][sucompat] [sucompat] execve: PID 1105 (sh) -> '/data/system/kroot/busybox' (sp=7fc8a78ef0)
+[   22.650056] [kroot][sucompat] [sucompat] execve: PID 1106 (sh) -> '/system/bin/mv' (sp=7fc8a78d70)
+[   22.687199] [kroot][module_loader] [lifecycle] [Fanotify] /data/adb/modules/debian-nspawn/logs/procmon.log activity (mask=0x100) -> triggering autonomous module handler
+[   22.687237] [kroot][module_loader] [lifecycle] Worker 'kroot_lifecycle' processed event: event_id=0, type=1, timestamp=1796642983087804930 ns
+[   22.687247] [kroot][module_loader] [lifecycle] Worker 'kroot_lifecycle' processed event: event_id=0, type=1, timestamp=1796642983087819253 ns
+[   22.687326] [kroot][sucompat] [sucompat] execve: PID 1107 (sh) -> '/data/system/kroot/busybox' (sp=7fc8a78a00)
+[   22.687981] [kroot][sucompat] [sucompat] execve: PID 1109 (sh) -> '/system/bin/date' (sp=7fc8a783f0)
+[   22.726080] [kroot][module_loader] [lifecycle] [Fanotify] /data/adb/modules/debian-nspawn/logs/nspawn.log activity (mask=0x100) -> triggering autonomous module handler
+[   22.726100] [kroot][module_loader] [lifecycle] Worker 'kroot_lifecycle' processed event: event_id=0, type=1, timestamp=1796642983126683107 ns
+[   22.726107] [kroot][module_loader] [lifecycle] Worker 'kroot_lifecycle' processed event: event_id=0, type=1, timestamp=1796642983126688732 ns
+[   22.726584] [kroot][sucompat] [sucompat] execve: PID 1110 (sh) -> '/system/bin/printf' (sp=7fc8a78b00)
+[   22.764755] [kroot][sucompat] [sucompat] execve: PID 1111 (sh) -> '/data/system/kroot/busybox' (sp=7fc8a78ef0)
+[   22.788703] [kroot][sucompat] [sucompat] execve: PID 1112 (sh) -> '/system/bin/mv' (sp=7fc8a78d70)
+[   22.827670] [kroot][module_loader] [lifecycle] [Fanotify] /data/adb/modules/debian-nspawn/logs/ipmon.log activity (mask=0x100) -> triggering autonomous module handler
+[   22.827703] [kroot][module_loader] [lifecycle] Worker 'kroot_lifecycle' processed event: event_id=0, type=1, timestamp=1796642983228275659 ns
+[   22.827711] [kroot][module_loader] [lifecycle] Worker 'kroot_lifecycle' processed event: event_id=0, type=1, timestamp=1796642983228287846 ns
+[   22.827795] [kroot][sucompat] [sucompat] execve: PID 1113 (sh) -> '/data/system/kroot/busybox' (sp=7fc8a78a00)
+[   22.828490] [kroot][sucompat] [sucompat] execve: PID 1115 (sh) -> '/system/bin/date' (sp=7fc8a783f0)
+[   22.863652] [kroot][module_loader] [lifecycle] [Fanotify] /data/adb/modules/debian-nspawn/logs/nspawn.log activity (mask=0x100) -> triggering autonomous module handler
+[   22.863669] [kroot][module_loader] [lifecycle] Worker 'kroot_lifecycle' processed event: event_id=0, type=1, timestamp=1796642983264253732 ns
+[   22.863675] [kroot][module_loader] [lifecycle] Worker 'kroot_lifecycle' processed event: event_id=0, type=1, timestamp=1796642983264258732 ns
+[   22.864114] [kroot][sucompat] [sucompat] execve: PID 1116 (sh) -> '/system/bin/printf' (sp=7fc8a78b00)
+[   22.899321] [kroot][sucompat] [sucompat] execve: PID 1117 (sh) -> '/data/system/kroot/busybox' (sp=7fc8a78ef0)
+[   22.923703] [kroot][sucompat] [sucompat] execve: PID 1118 (sh) -> '/system/bin/mv' (sp=7fc8a78d70)
+[   22.962086] [kroot][module_loader] [lifecycle] [Fanotify] /data/adb/modules/debian-nspawn/logs/selinuxmon.log activity (mask=0x100) -> triggering autonomous module handler
+[   22.962118] [kroot][module_loader] [lifecycle] Worker 'kroot_lifecycle' processed event: event_id=0, type=1, timestamp=1796642983362691492 ns
+[   22.962126] [kroot][module_loader] [lifecycle] Worker 'kroot_lifecycle' processed event: event_id=0, type=1, timestamp=1796642983362704200 ns
+[   22.962206] [kroot][sucompat] [sucompat] execve: PID 1119 (sh) -> '/data/system/kroot/busybox' (sp=7fc8a78a00)
+[   22.962840] [kroot][sucompat] [sucompat] execve: PID 1121 (sh) -> '/system/bin/date' (sp=7fc8a783f0)
+[   23.000832] [kroot][module_loader] [lifecycle] [Fanotify] /data/adb/modules/debian-nspawn/logs/nspawn.log activity (mask=0x100) -> triggering autonomous module handler
+[   23.000852] [kroot][module_loader] [lifecycle] Worker 'kroot_lifecycle' processed event: event_id=0, type=1, timestamp=1796642983401435086 ns
+[   23.000859] [kroot][module_loader] [lifecycle] Worker 'kroot_lifecycle' processed event: event_id=0, type=1, timestamp=1796642983401441440 ns
+[   23.001346] [kroot][sucompat] [sucompat] execve: PID 1122 (sh) -> '/system/bin/printf' (sp=7fc8a78b00)
+[   23.038825] [kroot][sucompat] [sucompat] execve: PID 1123 (sh) -> '/data/system/kroot/busybox' (sp=7fc8a78ef0)
+[   23.065171] [kroot][sucompat] [sucompat] execve: PID 1124 (sh) -> '/system/bin/mv' (sp=7fc8a78d70)
+[   23.102616] [kroot][module_loader] [lifecycle] [Fanotify] /data/adb/modules/debian-nspawn/logs/portsmon.log activity (mask=0x100) -> triggering autonomous module handler
+[   23.102645] [kroot][module_loader] [lifecycle] Worker 'kroot_lifecycle' processed event: event_id=0, type=1, timestamp=1796642983503220294 ns
+[   23.102652] [kroot][module_loader] [lifecycle] Worker 'kroot_lifecycle' processed event: event_id=0, type=1, timestamp=1796642983503232586 ns
+[   23.102736] [kroot][sucompat] [sucompat] execve: PID 1125 (sh) -> '/data/system/kroot/busybox' (sp=7fc8a78a00)
+[   23.103339] [kroot][sucompat] [sucompat] execve: PID 1127 (sh) -> '/system/bin/date' (sp=7fc8a783f0)
+[   23.141534] [kroot][module_loader] [lifecycle] [Fanotify] /data/adb/modules/debian-nspawn/logs/nspawn.log activity (mask=0x100) -> triggering autonomous module handler
+[   23.141551] [kroot][module_loader] [lifecycle] Worker 'kroot_lifecycle' processed event: event_id=0, type=1, timestamp=1796642983542135711 ns
+[   23.141557] [kroot][module_loader] [lifecycle] Worker 'kroot_lifecycle' processed event: event_id=0, type=1, timestamp=1796642983542140971 ns
+[   23.141999] [kroot][sucompat] [sucompat] execve: PID 1129 (sh) -> '/system/bin/printf' (sp=7fc8a78b00)
+[   23.182742] [kroot][sucompat] [sucompat] execve: PID 1131 (sh) -> '/system/bin/date' (sp=7fc8a78c60)
+[   23.218206] [kroot][module_loader] [lifecycle] [Fanotify] /data/adb/modules/debian-nspawn/logs/nspawn.log activity (mask=0x100) -> triggering autonomous module handler
+[   23.218226] [kroot][module_loader] [lifecycle] Worker 'kroot_lifecycle' processed event: event_id=0, type=1, timestamp=1796642983618809305 ns
+[   23.218234] [kroot][module_loader] [lifecycle] Worker 'kroot_lifecycle' processed event: event_id=0, type=1, timestamp=1796642983618815294 ns
+[   23.218741] [kroot][sucompat] [sucompat] execve: PID 1132 (sh) -> '/system/bin/printf' (sp=7fc8a79370)
+[   23.257048] [kroot][module_loader] [lifecycle] [Fanotify] /data/adb/modules/debian-nspawn/logs/nspawn.log activity (mask=0x100) -> triggering autonomous module handler
+[   23.257076] [kroot][module_loader] [lifecycle] Worker 'kroot_lifecycle' processed event: event_id=0, type=1, timestamp=1796642983657652325 ns
+[   23.257084] [kroot][module_loader] [lifecycle] Worker 'kroot_lifecycle' processed event: event_id=0, type=1, timestamp=1796642983657662534 ns
+[   23.257161] [kroot][sucompat] [sucompat] execve: PID 1133 (sh) -> '/data/system/kroot/busybox' (sp=7fc8a79270)
+[   23.257973] [kroot][sucompat] [sucompat] execve: PID 1135 (sh) -> '/system/bin/date' (sp=7fc8a78c60)
+[   23.261867] [kroot][poly_ipcns] [ipcns] created child IPC namespace (inum=4027580417 level=1)
+[   23.261876] [kroot][poly_pidns] [pidns] allocated PID namespace (level=1, inum=4026531841)
+[   23.262026] [kroot][poly_pidns] [pidns] designated host PID 1136 (TGID 1136) as container PID 1 in ns 4026531841 (level=1)
+[   23.264359] [kroot][sucompat] [sucompat] execve: PID 1136 (busybox) -> '/lib/systemd/systemd' (sp=7feee23750)
+[   23.296323] [kroot][module_loader] [lifecycle] [Fanotify] /data/adb/modules/debian-nspawn/logs/nspawn.log activity (mask=0x100) -> triggering autonomous module handler
+[   23.296344] [kroot][module_loader] [lifecycle] Worker 'kroot_lifecycle' processed event: event_id=0, type=1, timestamp=1796642983696926127 ns
+[   23.296352] [kroot][module_loader] [lifecycle] Worker 'kroot_lifecycle' processed event: event_id=0, type=1, timestamp=1796642983696932430 ns
+[   23.296756] [kroot][sucompat] [sucompat] execve: PID 1137 (sh) -> '/system/bin/printf' (sp=7fc8a79370)
+[   23.323058] [kroot][module_loader] [lifecycle] [Fanotify] /data/adb/modules/debian-nspawn/logs/systemd-status.log activity (mask=0x100) -> triggering autonomous module handler
+[   23.323062] [kroot][module_loader] Script '/data/adb/modules/debian-nspawn/service.sh' completed successfully
+[   23.323083] [kroot][module_loader] [lifecycle] Worker 'kroot_lifecycle' processed event: event_id=0, type=1, timestamp=1796642983723662638 ns
+[   23.323089] [kroot][module_loader] [lifecycle] Worker 'kroot_lifecycle' processed event: event_id=0, type=1, timestamp=1796642983723672430 ns
+[   23.323416] [kroot][allowlist] [sucompat] Persisted policy to /data/adb/kroot_su_allowlist (64 bytes)
+[   23.323426] [kroot][manager_install] [manager_install] Registered io.kroot.manager (UID 10146) to su allowlist (zero-command native PMS ingest verified)
+[   23.323857] [kroot][sucompat] [sucompat] execve: PID 1139 (sh) -> '/system/bin/sleep' (sp=7fc8a78df0)
+[   23.348265] [kroot][sucompat] [sucompat] execve: PID 1142 ((direxec)) -> '/usr/lib/systemd/system-generators/systemd-cryptsetup-generator' (sp=7fc0b6ab80)
+[   23.348568] [kroot][sucompat] [sucompat] execve: PID 1143 ((direxec)) -> '/usr/lib/systemd/system-generators/systemd-debug-generator' (sp=7fc0b6ab80)
+[   23.349392] [kroot][sucompat] [sucompat] execve: PID 1144 ((direxec)) -> '/usr/lib/systemd/system-generators/systemd-fstab-generator' (sp=7fc0b6ab80)
+[   23.349521] [kroot][sucompat] [sucompat] execve: PID 1145 ((direxec)) -> '/usr/lib/systemd/system-generators/systemd-getty-generator' (sp=7fc0b6ab80)
+[   23.350010] [kroot][sucompat] [sucompat] execve: PID 1146 ((direxec)) -> '/usr/lib/systemd/system-generators/systemd-gpt-auto-generator' (sp=7fc0b6ab80)
+[   23.350677] [kroot][sucompat] [sucompat] execve: PID 1147 ((direxec)) -> '/usr/lib/systemd/system-generators/systemd-hibernate-resume-generator' (sp=7fc0b6ab80)
+[   23.351101] [kroot][sucompat] [sucompat] execve: PID 1148 ((direxec)) -> '/usr/lib/systemd/system-generators/systemd-integritysetup-generator' (sp=7fc0b6ab80)
+[   23.351694] [kroot][sucompat] [sucompat] execve: PID 1149 ((direxec)) -> '/usr/lib/systemd/system-generators/systemd-rc-local-generator' (sp=7fc0b6ab80)
+[   23.352572] [kroot][sucompat] [sucompat] execve: PID 1150 ((direxec)) -> '/usr/lib/systemd/system-generators/systemd-run-generator' (sp=7fc0b6ab80)
+[   23.353479] [kroot][sucompat] [sucompat] execve: PID 1151 ((direxec)) -> '/usr/lib/systemd/system-generators/systemd-system-update-generator' (sp=7fc0b6ab80)
+[   23.355190] [kroot][sucompat] [sucompat] execve: PID 1152 ((direxec)) -> '/usr/lib/systemd/system-generators/systemd-sysv-generator' (sp=7fc0b6ab80)
+[   23.355742] [kroot][sucompat] [sucompat] execve: PID 1153 ((direxec)) -> '/usr/lib/systemd/system-generators/systemd-veritysetup-generator' (sp=7fc0b6ab80)
+[   23.480464] [kroot][sucompat] [sucompat] execve: PID 1155 ((modprobe)) -> '/sbin/modprobe' (sp=7fc0b6a2e0)
+[   23.481270] [kroot][sucompat] [sucompat] execve: PID 1156 ((modprobe)) -> '/sbin/modprobe' (sp=7fc0b6a2e0)
+[   23.482200] [kroot][sucompat] [sucompat] execve: PID 1157 ((modprobe)) -> '/sbin/modprobe' (sp=7fc0b6a2e0)
+[   23.483367] [kroot][sucompat] [sucompat] execve: PID 1158 ((modprobe)) -> '/sbin/modprobe' (sp=7fc0b6a2e0)
+[   23.484680] [kroot][sucompat] [sucompat] execve: PID 1159 ((modprobe)) -> '/sbin/modprobe' (sp=7fc0b6a2e0)
+[   23.486142] [kroot][sucompat] [sucompat] execve: PID 1160 ((modprobe)) -> '/sbin/modprobe' (sp=7fc0b6a2e0)
+[   23.489101] [kroot][sucompat] [sucompat] execve: PID 1162 ((les-load)) -> '/lib/systemd/systemd-modules-load' (sp=7fc0b6a2e0)
+[   23.490160] [kroot][sucompat] [sucompat] execve: PID 1163 ((mount-fs)) -> '/lib/systemd/systemd-remount-fs' (sp=7fc0b6a2e0)
+[   23.491492] [kroot][sucompat] [sucompat] execve: PID 1164 ((sh)) -> '/bin/sh' (sp=7fc0b6a2e0)
+[   23.493739] [kroot][sucompat] [sucompat] execve: PID 1165 (sh) -> '/usr/sbin/ifquery' (sp=7fe13f9270)
+[   23.496595] [kroot][poly_ns] [wait4-dbg] orig -ECHILD caller=sh(h=1164,ns=4026531841) req=-1 host_arg=-1
+[   23.497657] [kroot][sucompat] [sucompat] execve: PID 1166 ((mount)) -> '/bin/mount' (sp=7fc0b6a4c0)
+[   23.498745] [kroot][sucompat] [sucompat] execve: PID 1161 ((journald)) -> '/lib/systemd/systemd-journald' (sp=7fc0b6a2d0)
+[   23.503756] [kroot][sucompat] [sucompat] execve: PID 1167 ((sysusers)) -> '/usr/bin/systemd-sysusers' (sp=7fc0b6a2e0)
+[   23.507022] [kroot][sucompat] [sucompat] execve: PID 1169 ((d-sysctl)) -> '/lib/systemd/systemd-sysctl' (sp=7fc0b6a2e0)
+[   23.514707] [kroot][sucompat] [sucompat] execve: PID 1171 ((urnalctl)) -> '/usr/bin/journalctl' (sp=7fc0b6a2e0)
+[   23.519602] [kroot][sucompat] [sucompat] execve: PID 1172 ((tmpfiles)) -> '/usr/bin/systemd-tmpfiles' (sp=7fc0b6a2e0)
+[   23.555397] [kroot][sucompat] [sucompat] execve: PID 1175 ((ifup)) -> '/sbin/ifup' (sp=7fc0b6a2e0)
+[   23.556582] [kroot][sucompat] [sucompat] execve: PID 1176 (ifup) -> '/bin/sh' (sp=7fff066f20)
+[   23.557174] [kroot][sucompat] [sucompat] execve: PID 1177 (sh) -> '/usr/bin/run-parts' (sp=7fc6b360f0)
+[   23.558695] [kroot][poly_ns] [wait4-dbg] orig -ECHILD caller=sh(h=1176,ns=4026531841) req=-1 host_arg=-1
+[   23.559115] [kroot][sucompat] [sucompat] execve: PID 1178 (ifup) -> '/bin/sh' (sp=7fff066b90)
+[   23.560127] [kroot][sucompat] [sucompat] execve: PID 1179 (sh) -> '/usr/sbin/ip' (sp=7fd8e4e570)
+[   23.566420] [kroot][sucompat] [sucompat] execve: PID 1180 ((tmpfiles)) -> '/usr/bin/systemd-tmpfiles' (sp=7fc0b6a2e0)
+[   23.568169] [kroot][poly_ns] [wait4-dbg] orig -ECHILD caller=sh(h=1178,ns=4026531841) req=-1 host_arg=-1
+[   23.568562] [kroot][sucompat] [sucompat] execve: PID 1182 (ifup) -> '/bin/sh' (sp=7fff066b90)
+[   23.569778] [kroot][sucompat] [sucompat] execve: PID 1183 (ifup) -> '/bin/sh' (sp=7fff066c60)
+[   23.570793] [kroot][sucompat] [sucompat] execve: PID 1184 (sh) -> '/usr/bin/run-parts' (sp=7fcfd78420)
+[   23.571768] [kroot][poly_ns] [wait4-dbg] orig -ECHILD caller=sh(h=1183,ns=4026531841) req=-1 host_arg=-1
+[   23.571999] [kroot][sucompat] [sucompat] execve: PID 1185 (ifup) -> '/bin/sh' (sp=7fff066c80)
+[   23.572649] [kroot][sucompat] [sucompat] execve: PID 1186 (sh) -> '/usr/bin/run-parts' (sp=7fe8670c90)
+[   23.573594] [kroot][sucompat] [sucompat] execve: PID 1187 (run-parts) -> '/etc/network/if-up.d/resolved' (sp=7fccc55c50)
+[   23.576035] [kroot][sucompat] [sucompat] execve: PID 1188 (resolved) -> '/usr/bin/systemctl' (sp=7fe6491590)
+[   23.589300] [kroot][poly_ns] [wait4-dbg] orig -ECHILD caller=resolved(h=1187,ns=4026531841) req=-1 host_arg=-1
+[   23.589680] [kroot][poly_ns] [wait4-dbg] orig -ECHILD caller=sh(h=1185,ns=4026531841) req=-1 host_arg=-1
+[   23.590107] [kroot][sucompat] [sucompat] execve: PID 1189 (ifup) -> '/bin/sh' (sp=7fff066f20)
+[   23.591122] [kroot][sucompat] [sucompat] execve: PID 1190 (sh) -> '/usr/bin/run-parts' (sp=7fdbe7a010)
+[   23.592207] [kroot][sucompat] [sucompat] execve: PID 1191 (run-parts) -> '/etc/network/if-up.d/resolved' (sp=7fda51f480)
+[   23.593543] [kroot][poly_ns] [wait4-dbg] orig -ECHILD caller=sh(h=1189,ns=4026531841) req=-1 host_arg=-1
+[   23.594999] [kroot][sucompat] [sucompat] execve: PID 1192 ((ate-utmp)) -> '/lib/systemd/systemd-update-utmp' (sp=7fc0b6a2e0)
+[   23.596192] [kroot][sucompat] [sucompat] execve: PID 1193 ((sh)) -> '/bin/sh' (sp=7fc0b6a2e0)
+[   23.611774] [kroot][sucompat] [sucompat] execve: PID 1194 ((cron)) -> '/usr/sbin/cron' (sp=7fc0b6a2e0)
+[   23.612802] [kroot][sucompat] [sucompat] execve: PID 1195 ((s-daemon)) -> '/usr/bin/dbus-daemon' (sp=7fc0b6a2e0)
+[   23.621735] [kroot][sucompat] [sucompat] execve: PID 1200 ((sessions)) -> '/lib/systemd/systemd-user-sessions' (sp=7fc0b6a2e0)
+[   23.631861] [kroot][sucompat] [sucompat] execve: PID 1196 ((crub_all)) -> '/sbin/e2scrub_all' (sp=7fc0b6a2e0)
+[   23.644164] [kroot][sucompat] [sucompat] execve: PID 1201 (e2scrub_all) -> '/bin/readlink' (sp=7fccf99130)
+[   23.647027] [kroot][poly_ns] [wait4-dbg] orig -ECHILD caller=e2scrub_all(h=1196,ns=4026531841) req=-1 host_arg=-1
+[   23.647133] [kroot][sucompat] [sucompat] execve: PID 1198 ((file-api)) -> '/usr/local/bin/profile-api' (sp=7fc0b6a2e0)
+[   23.647288] [kroot][sucompat] [sucompat] execve: PID 1197 ((nginx)) -> '/usr/sbin/nginx' (sp=7fc0b6a300)
+[   23.660216] [kroot][sucompat] [sucompat] execve: PID 1199 ((d-logind)) -> '/lib/systemd/systemd-logind' (sp=7fc0b6a2e0)
+[   23.719751] [kroot][sucompat] [sucompat] execve: PID 1204 ((nginx)) -> '/usr/sbin/nginx' (sp=7fc0b6a290)
+[   23.746926] [kroot][sucompat] [sucompat] execve: PID 1214 ((ate-utmp)) -> '/lib/systemd/systemd-update-utmp' (sp=7fc0b6a2e0)
+[   24.349556] [kroot][sucompat] [sucompat] execve: PID 1215 (sh) -> '/system/bin/sleep' (sp=7fc8a78df0)
+[   25.376054] [kroot][sucompat] [sucompat] execve: PID 1216 (sh) -> '/system/bin/sleep' (sp=7fc8a78df0)
+[   26.401613] [kroot][sucompat] [sucompat] execve: PID 1217 (sh) -> '/system/bin/sleep' (sp=7fc8a78df0)
+[   27.427871] [kroot][sucompat] [sucompat] execve: PID 1218 (sh) -> '/system/bin/sleep' (sp=7fc8a78df0)
+[   28.453700] [kroot][sucompat] [sucompat] execve: PID 1219 (sh) -> '/system/bin/sleep' (sp=7fc8a78df0)
+[   29.479511] [kroot][sucompat] [sucompat] execve: PID 1220 (sh) -> '/system/bin/sleep' (sp=7fc8a78df0)
+[   30.505684] [kroot][sucompat] [sucompat] execve: PID 1221 (sh) -> '/system/bin/sleep' (sp=7fc8a78df0)
+[   31.531344] [kroot][sucompat] [sucompat] execve: PID 1222 (sh) -> '/system/bin/sleep' (sp=7fc8a78df0)
+[   32.557140] [kroot][sucompat] [sucompat] execve: PID 1223 (sh) -> '/system/bin/sleep' (sp=7fc8a78df0)
+[   33.583250] [kroot][sucompat] [sucompat] execve: PID 1224 (sh) -> '/system/bin/sleep' (sp=7fc8a78df0)
+[   34.609092] [kroot][sucompat] [sucompat] execve: PID 1225 (sh) -> '/system/bin/sleep' (sp=7fc8a78df0)
+[   35.635252] [kroot][sucompat] [sucompat] execve: PID 1226 (sh) -> '/system/bin/sleep' (sp=7fc8a78df0)
+[   36.661023] [kroot][sucompat] [sucompat] execve: PID 1227 (sh) -> '/system/bin/sleep' (sp=7fc8a78df0)
+[   37.687145] [kroot][sucompat] [sucompat] execve: PID 1228 (sh) -> '/system/bin/sleep' (sp=7fc8a78df0)
+[   38.713552] [kroot][sucompat] [sucompat] execve: PID 1229 (sh) -> '/system/bin/sleep' (sp=7fc8a78df0)
+[   39.740116] [kroot][sucompat] [sucompat] execve: PID 1230 (sh) -> '/system/bin/sleep' (sp=7fc8a78df0)
+[   40.462976] [kroot][sucompat] [sucompat] execve: PID 1231 (adbd) -> '/system/bin/sh' (sp=7fc5d78300)
+[   40.466335] [kroot][sucompat] [sucompat] execve: PID 1231 (sh) -> '/system/bin/sudo' (sp=7fdf8df940)
+[   40.466510] [kroot][creds] [creds] Native in-kernel root transition committed (ctx='u:r:su:s0', ns=global/master, caps=full)
+[   40.466517] [kroot][sucompat] [sucompat] execve: executing SUDO -> native root direct launch '/system/bin/dmesg' (fn=ffffffa285e47854)
